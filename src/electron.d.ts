@@ -122,7 +122,7 @@ declare global {
     // Audio
     getDesktopSourceId: () => Promise<string | null>
     prepareTranscriber: () => Promise<void>
-    transcribe: (samples: Float32Array) => Promise<TranscribeResult[]>
+    transcribe: (samples: Float32Array, source?: AudioSource) => Promise<TranscribeResult[]>
     mergeTranscripts: (results: TranscribeResult[]) => Promise<{ ok: boolean; reason?: string }>
     saveFile: (content: string) => Promise<boolean>
     openScreenRecordingSettings: () => Promise<void>

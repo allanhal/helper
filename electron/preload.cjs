@@ -6,7 +6,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   // Audio
   getDesktopSourceId: () => ipcRenderer.invoke('get-desktop-source-id'),
   prepareTranscriber: () => ipcRenderer.invoke('prepare-transcriber'),
-  transcribe: (samples) => ipcRenderer.invoke('transcribe', samples),
+  transcribe: (samples, source) => ipcRenderer.invoke('transcribe', samples, source),
   mergeTranscripts: (results) => ipcRenderer.invoke('merge-transcripts', results),
   saveFile: (content) => ipcRenderer.invoke('save-file', content),
   openScreenRecordingSettings: () => ipcRenderer.invoke('open-screen-recording-settings'),

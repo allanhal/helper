@@ -3,6 +3,7 @@ import { useI18n } from '../i18n'
 
 interface Job {
   chunk: Float32Array
+  source?: AudioSource
   onResult: (results: TranscribeResult[]) => void
 }
 
@@ -15,9 +16,9 @@ export function useTranscription() {
   const queueRef = useRef<Job[]>([])
   const busyQueueRef = useRef<Job[] | null>(null)
 
-  const enqueueChunk = useCallback((chunk: Float32Array, onResult: Job['onResult']) => {
+  const enqueueChunk = useCallback((chunk: Float32Array, onResult: Job['onResult'], source?: AudioSource) => {
     const queue = queueRef.current
-    queue.push({ chunk, onResult })
+    queue.push({ chunk, source, onResult })
     if (busyQueueRef.current === queue) return
     busyQueueRef.current = queue
     setError(null)
@@ -26,7 +27,7 @@ export function useTranscription() {
     ;(async () => {
       for (let job = queue.shift(); job; job = queue.shift()) {
         try {
-          const results = await window.electronAPI.transcribe(job.chunk)
+          const results = await window.electronAPI.transcribe(job.chunk, job.source)
           if (queueRef.current !== queue) return
           job.onResult(results)
         } catch (err) {

@@ -1,11 +1,14 @@
 export const TARGET_SAMPLE_RATE = 16000
 const FRAME = 320 // 20 ms
 const PRE_ROLL_FRAMES = 15 // keeps the soft start of the first word
-const END_SILENCE_FRAMES = 35 // a 700 ms pause ends a phrase
-const TAIL_FRAMES = 15
+// A 600 ms pause ends a phrase. Once it's long, a breath is enough, so text keeps flowing.
+const END_SILENCE_FRAMES = 30
+const LONG_PHRASE_FRAMES = 200 // 4 s
+const LONG_END_SILENCE_FRAMES = 13
+const TAIL_FRAMES = 10
 const MIN_VOICED_FRAMES = 8 // shorter sounds are clicks, not words
-const MAX_FRAMES = 700 // 14 s
-const CUT_WINDOW_FRAMES = 200 // without a pause, cut at the quietest moment of the last 4 s
+const MAX_FRAMES = 400 // 8 s
+const CUT_WINDOW_FRAMES = 125 // without a pause, cut at the quietest moment of the last 2.5 s
 const MIN_SAMPLES = TARGET_SAMPLE_RATE * 1.1 // Whisper ignores clips under 1 s
 // Speech must stand out from the track's own background noise, within these bounds
 const MIN_THRESHOLD = 0.002
@@ -19,6 +22,19 @@ function rmsOf(samples: Float32Array): number {
   let sum = 0
   for (let i = 0; i < samples.length; i++) sum += samples[i] * samples[i]
   return samples.length > 0 ? Math.sqrt(sum / samples.length) : 0
+}
+
+// Centre of the quietest 140 ms. A single quiet frame can be the "p" inside a word.
+function quietestFrame(frames: Frame[], from: number): number {
+  const reach = 3
+  let best = from
+  let bestSum = Infinity
+  for (let i = from; i < frames.length - reach; i++) {
+    let sum = 0
+    for (let j = i - reach; j <= i + reach; j++) sum += frames[j].rms
+    if (sum < bestSum) { bestSum = sum; best = i }
+  }
+  return best
 }
 
 interface Frame {
@@ -68,14 +84,15 @@ export function createAudioChunker(
     }
 
     silentRun = voiced ? 0 : silentRun + 1
-    if (silentRun >= END_SILENCE_FRAMES) {
-      emit(frames.slice(0, frames.length - silentRun + TAIL_FRAMES))
-      frames = frames.slice(-PRE_ROLL_FRAMES)
+    const pause = frames.length >= LONG_PHRASE_FRAMES ? LONG_END_SILENCE_FRAMES : END_SILENCE_FRAMES
+    if (silentRun >= pause) {
+      const end = frames.length - silentRun + TAIL_FRAMES
+      emit(frames.slice(0, end))
+      frames = frames.slice(end).slice(-PRE_ROLL_FRAMES)
       speaking = false
       silentRun = 0
     } else if (frames.length >= MAX_FRAMES) {
-      let cut = frames.length - CUT_WINDOW_FRAMES
-      for (let i = cut; i < frames.length; i++) if (frames[i].rms < frames[cut].rms) cut = i
+      const cut = quietestFrame(frames, frames.length - CUT_WINDOW_FRAMES)
       emit(frames.slice(0, cut))
       frames = frames.slice(cut)
     }

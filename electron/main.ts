@@ -965,17 +965,19 @@ function resolveWhisperLanguage(): string {
 // IPC: Transcribe — parallel across all selected models, then merge
 // ---------------------------------------------------------------------------
 
-let spokenLanguage: Language | null = null
+// Per speaker, so one person's language doesn't sway how the other is heard
+const spokenLanguage = new Map<string, Language | null>()
 
-// Loads the model ahead of the first phrase
+// Loads the model ahead of the first phrase. Also called on Record, in case it has stopped.
 ipcMain.handle('prepare-transcriber', () => {
-  spokenLanguage = null
+  spokenLanguage.clear()
   const exe = resolveWhisperServerPath()
   const name = loadConfig().selectedModels.find(n => fs.existsSync(modelFile(n)))
   if (exe && name) prepareWhisperServer(exe, modelFile(name)).catch(err => logger.warn('Loading Whisper failed', err))
 })
 
-ipcMain.handle(IPC_TRANSCRIBE, async (_e, samples: Float32Array) => {
+ipcMain.handle(IPC_TRANSCRIBE, async (_e, samples: Float32Array, source: unknown) => {
+  const speaker = typeof source === 'string' ? source : ''
   const cfg = loadConfig()
   const now = Date.now()
 
@@ -999,8 +1001,8 @@ ipcMain.handle(IPC_TRANSCRIBE, async (_e, samples: Float32Array) => {
     const [name] = activeModels
     try {
       const wav = encodeWav(samples, TARGET_SAMPLE_RATE)
-      const result = await transcribeWithServer(serverExe, modelFile(name), wav, spokenLanguage)
-      spokenLanguage = result.language
+      const result = await transcribeWithServer(serverExe, modelFile(name), wav, spokenLanguage.get(speaker) ?? null)
+      spokenLanguage.set(speaker, result.language)
       logger.info('Transcribed', {
         seconds: +(samples.length / TARGET_SAMPLE_RATE).toFixed(1), ms: Date.now() - now,
         language: result.language, chars: result.text.length,

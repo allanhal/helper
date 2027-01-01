@@ -6,6 +6,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [1.1.1] - 2027-01-01
+
+### Fixed
+
+- Slow live transcription on macOS: the speech engine did the same work three times per phrase
+- Text could wait up to 14 seconds when someone spoke without pausing; now 8 at most
+- The speech engine loads when the app opens instead of on the first recording
+- One speaker's language no longer affects how the other is transcribed
+
 ## [1.1.0] - 2027-01-01
 
 ### Added

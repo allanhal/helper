@@ -177,7 +177,7 @@ function MainApp({ nativeAudio, onAudioTest }: MainAppProps) {
         const text = results[0].text.trim()
         if (text) pushTranscriptChunk(label + text)
       }
-    })
+    }, source)
   }, [enqueueChunk, understandingActive, pushTranscriptChunk, s.label_you, s.label_others])
 
   const handleMerge = useCallback(async (results: TranscribeResult[]) => {
@@ -200,6 +200,9 @@ function MainApp({ nativeAudio, onAudioTest }: MainAppProps) {
       window.electronAPI.pauseUnderstandingSession().catch(console.error)
     }
   }, [isRecording, understandingActive])
+
+  // Load Whisper as soon as the app opens, so the first phrase doesn't wait for it
+  useEffect(() => { window.electronAPI.prepareTranscriber().catch(console.error) }, [])
 
   const handleStart = useCallback(async () => {
     window.electronAPI.prepareTranscriber().catch(console.error)

@@ -20,8 +20,8 @@ describe('createAudioChunker', () => {
       tone(1, 0), tone(1, 0.1), tone(0.3, 0), tone(1, 0.1), tone(1, 0), tone(2, 0.1), tone(1, 0),
     ])
     expect(seconds()).toHaveLength(2)
-    expect(seconds()[0]).toBeCloseTo(2.9, 1)
-    expect(seconds()[1]).toBeCloseTo(2.6, 1)
+    expect(seconds()[0]).toBeCloseTo(2.8, 1)
+    expect(seconds()[1]).toBeCloseTo(2.5, 1)
   })
 
   it('gives the same result for any input size', () => {
@@ -33,8 +33,13 @@ describe('createAudioChunker', () => {
     const { chunks, chunker } = run([tone(40, 0.1)])
     chunker.flush()
     expect(chunks.length).toBeGreaterThan(2)
-    expect(Math.max(...chunks.map((c) => c.length))).toBeLessThanOrEqual(14 * TARGET_SAMPLE_RATE)
+    expect(Math.max(...chunks.map((c) => c.length))).toBeLessThanOrEqual(8 * TARGET_SAMPLE_RATE)
     expect(chunks.reduce((n, c) => n + c.length, 0)).toBe(40 * TARGET_SAMPLE_RATE)
+  })
+
+  it('uses short breaths once a phrase is long', () => {
+    expect(run([tone(5, 0.1), tone(0.35, 0), tone(2, 0.1)]).chunks).toHaveLength(1)
+    expect(run([tone(2, 0.1), tone(0.35, 0), tone(1, 0.1)]).chunks).toHaveLength(0)
   })
 
   it('keeps quiet speech the old fixed cutoff dropped', () => {
