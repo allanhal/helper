@@ -12,7 +12,8 @@ import { logger } from './logger.js'
 import { isNativeAudioAvailable, playTestSound, startNativeAudio, stopNativeAudio } from './native-audio.js'
 import { prepareWhisperServer, stopWhisperServer, transcribeWithServer } from './whisper-server.js'
 import type { Language } from './whisper-result.js'
-import { pushLiveText, startLiveText, stopLiveText } from './live-text.js'
+import { isInvented, isSilent } from './whisper-result.js'
+import { liveTextStatus, onLiveTextStatus, phraseHeard, pushLiveText, pushMacAudio, startLiveText, stopLiveText } from './live-text.js'
 import { samplePerformance } from './performance-samples.js'
 import { buildReport, recordDraft, recordEvent, recordPhrase, sendFinalReport, setAutoReport } from './diagnostics.js'
 
@@ -986,14 +987,30 @@ function resolveWhisperLanguage(): string {
 const spokenLanguage = new Map<string, Language | null>()
 
 // Loads the model ahead of the first phrase. Also called on Record, in case it has stopped.
-ipcMain.on('live-text:push', (_e, source, id, samples) => pushLiveText(source, id, samples))
+ipcMain.on('live-text:push', (_e, source, id, samples, complete) => pushLiveText(source, id, samples, complete))
+ipcMain.on('live-text:mac-audio', (_e, recording, samples) => pushMacAudio(recording, samples))
+
+// Recording waits for this, so the first words are as fast and correct as the rest
+let whisperLoading = false
+const engineStatus = () => {
+  const live = liveTextStatus()
+  return { loading: whisperLoading || live.loading, done: live.loading ? live.done : 1 }
+}
+const sendEngineStatus = () => mainWindow?.webContents.send('engine-status', engineStatus())
+onLiveTextStatus(sendEngineStatus)
 
 ipcMain.handle('prepare-transcriber', (event) => {
   startLiveText(event.sender)
   spokenLanguage.clear()
   const exe = resolveWhisperServerPath()
   const name = loadConfig().selectedModels.find(n => fs.existsSync(modelFile(n)))
-  if (exe && name) prepareWhisperServer(exe, modelFile(name)).catch(err => logger.warn('Loading Whisper failed', err))
+  if (exe && name) {
+    whisperLoading = true
+    prepareWhisperServer(exe, modelFile(name))
+      .catch(err => logger.warn('Loading Whisper failed', err))
+      .finally(() => { whisperLoading = false; sendEngineStatus() })
+  }
+  return engineStatus()
 })
 
 // Only the loaded engine is fast enough for this; without it, text appears when a phrase ends.
@@ -1015,9 +1032,14 @@ ipcMain.handle('transcribe-draft', async (_e, samples: Float32Array, source: unk
   }
 })
 
-ipcMain.handle(IPC_TRANSCRIBE, async (_e, samples: Float32Array, source: unknown, waited: unknown) => {
+ipcMain.handle(IPC_TRANSCRIBE, async (_e, samples: Float32Array, source: unknown, waited: unknown, id: unknown) => {
   const speaker = typeof source === 'string' ? source : ''
   samplePerformance()
+  const heard = await phraseHeard(id)
+  if (isSilent(heard)) {
+    logger.info('Skipped, no speech', { seconds: +(samples.length / TARGET_SAMPLE_RATE).toFixed(1), speech: heard?.speech })
+    return []
+  }
   const phrase = {
     source: speaker || 'mixed',
     seconds: +(samples.length / TARGET_SAMPLE_RATE).toFixed(1),
@@ -1047,6 +1069,10 @@ ipcMain.handle(IPC_TRANSCRIBE, async (_e, samples: Float32Array, source: unknown
     try {
       const wav = encodeWav(samples, TARGET_SAMPLE_RATE)
       const result = await transcribeWithServer(serverExe, modelFile(name), wav, spokenLanguage.get(speaker) ?? null)
+      if (isInvented(result.text, heard)) {
+        logger.info('Skipped, invented words', { speech: heard?.speech })
+        return []
+      }
       spokenLanguage.set(speaker, result.language)
       logger.info('Transcribed', {
         seconds: +(samples.length / TARGET_SAMPLE_RATE).toFixed(1), ms: Date.now() - now,
@@ -1055,7 +1081,7 @@ ipcMain.handle(IPC_TRANSCRIBE, async (_e, samples: Float32Array, source: unknown
       recordPhrase({
         ...phrase, ms: Date.now() - now, engine: 'server', language: result.language, empty: !result.text,
       })
-      return result.text ? [{ model: name, text: result.text, language: result.language ?? undefined }] : []
+      return result.text ? [{ model: name, text: result.text, language: result.language ?? undefined, words: result.words }] : []
     } catch (err) {
       logger.warn('whisper-server failed, falling back to whisper-cli', err)
       recordEvent('engine-fallback', err, 'error')

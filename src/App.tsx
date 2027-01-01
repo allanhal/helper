@@ -1,6 +1,6 @@
 import { useState, useMemo, useCallback, useEffect, useRef } from 'react'
-import { useAudioCapture } from './hooks/useAudioCapture'
-import { useTranscription } from './hooks/useTranscription'
+import { useAudioCapture, type PhraseTime } from './hooks/useAudioCapture'
+import { useTranscription, type Draft } from './hooks/useTranscription'
 import { useModels } from './hooks/useModels'
 import { useSystemStats } from './hooks/useSystemStats'
 import { useUnderstanding } from './hooks/useUnderstanding'
@@ -15,6 +15,7 @@ import { OllamaManager } from './components/OllamaManager'
 import { FirstRunDownload } from './components/FirstRunDownload'
 import { ReportPanel } from './components/ReportPanel'
 import { AudioSetup } from './components/AudioSetup'
+import { createSpeakerTimeline } from './utils/speakers'
 import { useI18n } from './i18n'
 import './index.css'
 
@@ -163,26 +164,49 @@ function MainApp({ nativeAudio, onAudioTest }: MainAppProps) {
 
   const { enqueueChunk, cancelTranscription, updateDrafts, dropDraft, drafts, isTranscribing, error: transcriptionError } = useTranscription()
 
-  const handleNewChunk = useCallback((chunk: Float32Array, source: AudioSource | undefined, id: number) => {
-    const label = source ? `${source === 'mic' ? s.label_you : s.label_others}: ` : ''
+  const [speakers] = useState(() => createSpeakerTimeline(
+    (recording, samples) => window.electronAPI.pushMacAudio(recording, samples),
+  ))
+  const [engine, setEngine] = useState<EngineStatus>({ loading: true, done: 1 })
+  useEffect(() => {
+    const unsubs = [
+      window.electronAPI.onLiveTextReady(speakers.setReady),
+      window.electronAPI.onLiveSpeakers(speakers.add),
+      window.electronAPI.onEngineStatus(setEngine),
+    ]
+    return () => unsubs.forEach((unsub) => unsub())
+  }, [speakers])
+
+  const labelFor = useCallback((source: AudioSource | undefined, person: number | null) => {
+    if (!source) return ''
+    if (source === 'mic') return `${s.label_you}: `
+    return `${person ? s.label_person(person) : s.label_others}: `
+  }, [s])
+
+  const draftLabel = useCallback((d: Draft) =>
+    labelFor(d.source, d.source === 'system' ? speakers.personFor(d.id) : null), [labelFor, speakers])
+
+  const handleNewChunk = useCallback((chunk: Float32Array, source: AudioSource | undefined, id: number, time: PhraseTime) => {
     lastChunkRef.current = chunk
+    if (source === 'system') speakers.note(id, time.startMs, time.endMs)
     // Run whisper.cpp models via existing transcribe pipeline
-    enqueueChunk(chunk, (results) => {
+    enqueueChunk(chunk, async (results) => {
+      if (source === 'system' && results.length > 0) await speakers.settled(id)
+      const linesOf = (r: TranscribeResult) => {
+        const lines = source === 'system' ? speakers.split(id, r.text, r.words ?? []) : [{ person: null, text: r.text }]
+        return lines.map((l) => labelFor(source, l.person) + l.text)
+      }
+      const added = results.map((r) => ({ model: r.model, text: linesOf(r).join('\n') }))
       setTranscripts((prev) => {
         const next = { ...prev }
-        for (const r of results) {
-          next[r.model] = (next[r.model] ? next[r.model] + '\n' : '') + label + r.text
-        }
+        for (const r of added) next[r.model] = (next[r.model] ? next[r.model] + '\n' : '') + r.text
         return next
       })
       const lang = results.find((r) => r.language)?.language
       if (lang) setDetectedLanguage(lang)
-      if (understandingActive && results.length > 0) {
-        const text = results[0].text.trim()
-        if (text) pushTranscriptChunk(label + text)
-      }
+      if (understandingActive && results[0]?.text.trim()) pushTranscriptChunk(added[0].text)
     }, source, id)
-  }, [enqueueChunk, understandingActive, pushTranscriptChunk, s.label_you, s.label_others])
+  }, [enqueueChunk, understandingActive, pushTranscriptChunk, labelFor, speakers])
 
   const handleMerge = useCallback(async (results: TranscribeResult[]) => {
     setMergeError(null)
@@ -193,13 +217,17 @@ function MainApp({ nativeAudio, onAudioTest }: MainAppProps) {
   const {
     start, stop, peekPhrases, isRecording, error: captureError,
     nativeStatus, audioLevel, micMuted, speakerMuted, toggleMicMute, toggleSpeakerMute,
-  } = useAudioCapture(handleNewChunk, dropDraft)
+  } = useAudioCapture(handleNewChunk, dropDraft, speakers.push)
 
   useEffect(() => {
     if (!isRecording) return
-    const timer = setInterval(() => { updateDrafts(peekPhrases()) }, 50)
+    const timer = setInterval(() => {
+      const phrases = peekPhrases()
+      for (const p of phrases) if (p.source === 'system') speakers.note(p.id, p.startMs, null)
+      updateDrafts(phrases)
+    }, 50)
     return () => clearInterval(timer)
-  }, [isRecording, updateDrafts, peekPhrases])
+  }, [isRecording, updateDrafts, peekPhrases, speakers])
 
   useEffect(() => { window.electronAPI.setAutoReport(autoReport).catch(console.error) }, [autoReport])
 
@@ -222,8 +250,10 @@ function MainApp({ nativeAudio, onAudioTest }: MainAppProps) {
     }
   }, [isRecording, understandingActive])
 
-  // Load Whisper as soon as the app opens, so the first phrase doesn't wait for it
-  useEffect(() => { window.electronAPI.prepareTranscriber().catch(console.error) }, [])
+  // Load the speech models as soon as the app opens; recording waits for them
+  useEffect(() => {
+    window.electronAPI.prepareTranscriber().then(setEngine).catch(() => setEngine({ loading: false, done: 1 }))
+  }, [])
 
   const handleStart = useCallback(async () => {
     window.electronAPI.prepareTranscriber().catch(console.error)
@@ -232,10 +262,11 @@ function MainApp({ nativeAudio, onAudioTest }: MainAppProps) {
 
   const handleClear = useCallback(() => {
     setTranscripts({})
+    speakers.reset()
     setDetectedLanguage(null)
     cancelTranscription()
     clearUnderstanding()
-  }, [clearUnderstanding, cancelTranscription])
+  }, [clearUnderstanding, cancelTranscription, speakers])
 
   const handleSave = useCallback(async () => {
     const values = Object.values(transcripts)
@@ -270,7 +301,7 @@ function MainApp({ nativeAudio, onAudioTest }: MainAppProps) {
         onSave={handleSave}
         onToggleHistory={() => setShowHistory((v) => !v)}
         historyOpen={showHistory}
-        disabled={!isModelReady}
+        disabled={!isModelReady || (engine.loading && !isRecording)}
         fontSize={fontSize}
         onFontSizeDecrease={() => handleFontSizeChange(-1)}
         onFontSizeReset={() => handleFontSizeChange(0)}
@@ -413,6 +444,16 @@ function MainApp({ nativeAudio, onAudioTest }: MainAppProps) {
         </div>
       </div>
 
+      {engine.loading && !isRecording && (
+        <div
+          role="status"
+          className="px-4 py-1.5 text-xs border-b"
+          style={{ borderColor: 'var(--border-color)', color: 'var(--text-secondary)' }}
+        >
+          {s.msg_preparing(Math.round(engine.done * 100))}
+        </div>
+      )}
+
       {isRecording && nativeStatus && (!nativeStatus.mic || !nativeStatus.system) && (
         <div
           role="alert"
@@ -442,6 +483,7 @@ function MainApp({ nativeAudio, onAudioTest }: MainAppProps) {
         <TranscriptColumns
           transcripts={transcripts}
           drafts={Object.values(drafts)}
+          draftLabel={draftLabel}
           selectedModels={selectedModels}
           onMerge={handleMerge}
           onChangeTranscripts={setTranscripts}

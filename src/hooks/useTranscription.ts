@@ -8,10 +8,12 @@ interface Job {
   chunk: Float32Array
   source?: AudioSource
   queuedAt: number
-  onResult: (results: TranscribeResult[]) => void
+  onResult: (results: TranscribeResult[]) => void | Promise<void>
 }
 
 export interface Draft {
+  /** The phrase it belongs to */
+  id: number
   source?: AudioSource
   text: string
 }
@@ -40,9 +42,9 @@ export function useTranscription() {
   const liveRef = useRef({ ready: false, sent: {} as Record<string, { id: number; samples: number }> })
   const whisperRef = useRef({ busy: false, nextAt: 0, seen: {} as Record<string, { id: number; samples: number; at: number }> })
 
-  const showDraft = useCallback((id: number, draft: Draft) => {
+  const showDraft = useCallback((id: number, draft: Omit<Draft, 'id'>) => {
     // The final text may have arrived first
-    if (draft.text && !doneRef.current.has(id)) setDrafts((prev) => ({ ...prev, [id]: draft }))
+    if (draft.text && !doneRef.current.has(id)) setDrafts((prev) => ({ ...prev, [id]: { ...draft, id } }))
   }, [])
 
   const dropDraft = useCallback((id: number) => {
@@ -109,6 +111,13 @@ export function useTranscription() {
   }, [draftWithWhisper])
 
   const enqueueChunk = useCallback((chunk: Float32Array, onResult: Job['onResult'], source: AudioSource | undefined, id: number) => {
+    const live = liveRef.current
+    if (live.ready) {
+      // The end of the phrase: the live engine then decides whether it was speech at all
+      const sent = live.sent[keyOf(source)]
+      const offset = sent?.id === id ? sent.samples : 0
+      window.electronAPI.pushLiveText(source, id, chunk.slice(offset), true)
+    }
     const queue = queueRef.current
     queue.push({ id, chunk, source, queuedAt: performance.now(), onResult })
     if (busyQueueRef.current === queue) return
@@ -119,9 +128,10 @@ export function useTranscription() {
     ;(async () => {
       for (let job = queue.shift(); job; job = queue.shift()) {
         try {
-          const results = await window.electronAPI.transcribe(job.chunk, job.source, performance.now() - job.queuedAt)
+          const results = await window.electronAPI.transcribe(job.chunk, job.source, performance.now() - job.queuedAt, job.id)
           if (queueRef.current !== queue) return
-          job.onResult(results)
+          await job.onResult(results)
+          if (queueRef.current !== queue) return
           dropDraft(job.id)
         } catch (err) {
           if (queueRef.current !== queue) return

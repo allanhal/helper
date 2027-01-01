@@ -6,6 +6,22 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [1.4.0] - 2027-01-01
+
+### Added
+
+- People on the Mac's audio are told apart and shown as "Person 1", "Person 2" and so on (up to 8), on Apple Silicon, with NVIDIA Nemotron 3 Diarization
+- Recording waits until the speech models are downloaded and loaded, with progress on screen
+
+### Changed
+
+- Live words update twice as often
+
+### Fixed
+
+- Whisper no longer adds "Thank you", "Bye" and similar when nobody is talking: phrases without speech are skipped
+- Speaker echo is recognised with a wider margin, based on reports from an M5 MacBook Air
+
 ## [1.3.0] - 2027-01-01
 
 ### Added

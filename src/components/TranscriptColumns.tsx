@@ -6,6 +6,8 @@ interface TranscriptColumnsProps {
   transcripts: Record<string, string>
   /** Phrases still being spoken */
   drafts: Draft[]
+  /** Name of whoever is saying a draft */
+  draftLabel: (draft: Draft) => string
   selectedModels: ModelState[]
   onMerge: (results: TranscribeResult[]) => Promise<void>
   onChangeTranscripts: (t: Record<string, string>) => void
@@ -13,7 +15,7 @@ interface TranscriptColumnsProps {
   flex?: number
 }
 
-export function TranscriptColumns({ transcripts, drafts, selectedModels, onMerge, onChangeTranscripts, mergeError, flex }: TranscriptColumnsProps) {
+export function TranscriptColumns({ transcripts, drafts, draftLabel, selectedModels, onMerge, onChangeTranscripts, mergeError, flex }: TranscriptColumnsProps) {
   const { s } = useI18n()
   const popularOllamaModels = [
     { name: 'llama3.2',       label: 'Llama 3.2',      sizeMb: 2000, desc: s.popular_model_desc_llama32 },
@@ -357,6 +359,7 @@ export function TranscriptColumns({ transcripts, drafts, selectedModels, onMerge
               <AutoScrollTextarea
                 value={text}
                 drafts={key === 'merged' ? [] : drafts}
+                draftLabel={draftLabel}
                 onChange={(e) => onChangeTranscripts({ ...transcripts, [key]: e.target.value })}
                 placeholder={key === 'merged' ? s.placeholder_generating : s.placeholder_transcription(label)}
               />
@@ -380,15 +383,16 @@ export function TranscriptColumns({ transcripts, drafts, selectedModels, onMerge
 function AutoScrollTextarea({
   value,
   drafts,
+  draftLabel,
   onChange,
   placeholder,
 }: {
   value: string
   drafts: Draft[]
+  draftLabel: (draft: Draft) => string
   onChange: (e: React.ChangeEvent<HTMLTextAreaElement>) => void
   placeholder: string
 }) {
-  const { s } = useI18n()
   const ref = useRef<HTMLDivElement>(null)
   const userScrolledUp = useRef(false)
 
@@ -433,7 +437,7 @@ function AutoScrollTextarea({
       <div className="px-4 pb-3" data-testid="live-draft" style={{ color: 'var(--text-secondary)' }}>
         {drafts.map((d) => (
           <p key={d.source ?? 'mixed'} className={value ? '' : 'first:pt-3'}>
-            {d.source && `${d.source === 'mic' ? s.label_you : s.label_others}: `}{d.text}…
+            {draftLabel(d)}{d.text}…
           </p>
         ))}
       </div>

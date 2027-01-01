@@ -3,7 +3,7 @@ import { randomUUID } from 'crypto'
 import net from 'net'
 import { recordEvent } from './diagnostics.js'
 import { logger } from './logger.js'
-import { detectedLanguage, parseResult, pickLanguage, type Language } from './whisper-result.js'
+import { detectedLanguage, parseResult, pickLanguage, type Language, type Word } from './whisper-result.js'
 
 // Keeps Whisper loaded between phrases; starting whisper-cli reloads 1.5 GB every time.
 
@@ -114,10 +114,11 @@ async function request(url: string, wav: Uint8Array<ArrayBuffer>, language: stri
 
 export async function transcribeWithServer(
   exe: string, modelPath: string, wav: Uint8Array<ArrayBuffer>, previous: Language | null,
-): Promise<{ text: string; language: Language | null }> {
+): Promise<{ text: string; words: Word[]; language: Language | null }> {
   const { url } = await prepareWhisperServer(exe, modelPath)
   const auto = await request(url, wav, 'auto')
   const language = pickLanguage(auto.probabilities, previous)
-  if (!language || detectedLanguage(auto.probabilities) === language) return { text: auto.text, language }
-  return { text: (await request(url, wav, language)).text, language }
+  if (!language || detectedLanguage(auto.probabilities) === language) return { text: auto.text, words: auto.words, language }
+  const { text, words } = await request(url, wav, language)
+  return { text, words, language }
 }

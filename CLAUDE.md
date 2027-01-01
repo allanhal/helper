@@ -45,6 +45,9 @@ A PostToolUse hook in `.claude/settings.json` runs this automatically after each
 - Run `pnpm build:whisper` once after install (needs cmake): without it the packaged app has no speech engine. `electron/whisper-server.ts` keeps Whisper loaded; `whisper-cli` is the fallback.
 - Publish the DMG from a Mac that has the certificate (`gh release create vX.Y.Z <dmg>`). CI then adds the Windows build and keeps that DMG.
 - Live words come from `native/live-text` (Nemotron through FluidAudio, Neural Engine, model in `userData/live-models`), run by `electron/live-text.ts`. Whisper writes the final text, and the live words too while that model is missing or has failed.
+- The same helper measures how much of each phrase is speech (Silero) and who is talking on the Mac's audio (Nemotron 3 Diarization, `src/utils/speakers.ts`). Whisper invents "Thank you" from music and noise, so phrases without speech are never sent to it (`isSilent`, `isInvented`). Short real answers ("Sim", "Ok") must survive any change to these limits.
+- Don't shorten Whisper's audio window (`audio_ctx`) to gain speed: measured, it is slower and most words come out wrong.
+- Recording waits for the models (`engine-status`); if they fail or aren't supported it starts anyway with Whisper alone.
 - `src/utils/echo.ts` skips mic phrases that are the Mac's own sound. Its limit was measured on real MacBook speakers; re-measure before changing it.
 - In `pnpm dev`, macOS assigns permissions to the terminal, so test capture with a packaged app: `pnpm build && pnpm exec electron-builder --mac dir --publish never`.
 - Opening a Bluetooth headset's mic switches it to call mode, which can stall system capture. The helper detects this and rebuilds that track only.

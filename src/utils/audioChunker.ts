@@ -66,7 +66,7 @@ const toSamples = (phrase: Frame[]) => {
 /** Filters one audio track and cuts it into phrases at natural pauses, dropping silence. */
 export function createAudioChunker(
   /** `framesAgo` is how long before the newest frame the phrase ended. */
-  onChunk: (chunk: Float32Array, framesAgo: number, id: number) => void,
+  onChunk: (chunk: Float32Array, framesAgo: number, id: number, frameCount: number) => void,
   onDiscard?: (id: number) => void,
   onFrame?: (frame: Float32Array) => void,
 ) {
@@ -87,7 +87,7 @@ export function createAudioChunker(
       onDiscard?.(id)
       return
     }
-    onChunk(toSamples(phrase), framesAgo, id)
+    onChunk(toSamples(phrase), framesAgo, id, phrase.length)
   }
 
   const handleFrame = (samples: Float32Array) => {

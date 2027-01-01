@@ -37,6 +37,10 @@ const en = {
   btn_audio_test: 'Audio test',
   label_you: 'You',
   label_others: 'Others',
+  label_person: (n: number) => `Person ${n}`,
+  msg_preparing: (pct: number) => pct < 100
+    ? `Downloading the speech models (${pct}%). You can record when this is done; it only happens once.`
+    : 'Preparing the speech models. You can record in a moment.',
   warn_mic_off: 'Not recording your microphone.',
   warn_system_off: 'Not recording Mac audio.',
 
@@ -280,6 +284,10 @@ const pt: Strings = {
   btn_audio_test: 'Testar áudio',
   label_you: 'Você',
   label_others: 'Outros',
+  label_person: (n: number) => `Pessoa ${n}`,
+  msg_preparing: (pct: number) => pct < 100
+    ? `Baixando os modelos de voz (${pct}%). Você poderá gravar quando terminar; isso só acontece uma vez.`
+    : 'Preparando os modelos de voz. Você poderá gravar em instantes.',
   warn_mic_off: 'Seu microfone não está sendo gravado.',
   warn_system_off: 'O áudio do Mac não está sendo gravado.',
 

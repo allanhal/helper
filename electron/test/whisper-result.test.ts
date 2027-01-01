@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { detectedLanguage, parseResult, pickLanguage } from '../whisper-result'
+import { detectedLanguage, isInvented, isSilent, parseResult, pickLanguage } from '../whisper-result'
 
 describe('parseResult', () => {
   it('joins segments and drops unlikely, invented and non-speech ones', () => {
@@ -32,5 +32,34 @@ describe('pickLanguage', () => {
     expect(pickLanguage({ en: 0.55, pt: 0.45 }, 'pt')).toBe('pt')
     expect(pickLanguage({ en: 0.95, pt: 0.05 }, 'pt')).toBe('en')
     expect(pickLanguage({}, 'en')).toBe('en')
+  })
+})
+
+describe('words', () => {
+  const word = (w: string, start: number, end: number) => ({ word: w, start, end })
+
+  it('joins pieces into words with their times', () => {
+    const words = [word(' reun', 0, 0.3), word('ião', 0.3, 0.6), word('.', 0.6, 0.9), word(' Sim', 1, 1.2)]
+    expect(parseResult({ segments: [{ text: ' reunião. Sim', words }] }).words).toEqual([['reunião.', 0, 600], ['Sim', 1000, 1200]])
+  })
+
+  it('gives no words when they differ from the text', () => {
+    expect(parseResult({ segments: [{ text: ' Bom dia', words: [word(' Bom', 0, 1)] }] }).words).toEqual([])
+  })
+})
+
+describe('invented text', () => {
+  it('is dropped only when nothing else heard it', () => {
+    expect(isInvented('Thank you.', { text: '' })).toBe(true)
+    expect(isInvented('Thank you.', { text: 'Thank you' })).toBe(false)
+    expect(isInvented('Thank you.', null)).toBe(false)
+    expect(isInvented('Sim.', { text: '' })).toBe(false)
+  })
+
+  it('needs speech, unless the live engine is not there to tell', () => {
+    expect(isSilent({ text: '', speech: 0.26 })).toBe(true)
+    expect(isSilent({ text: '', speech: 0.51 })).toBe(false)
+    expect(isSilent({ text: 'Oi', speech: 0 })).toBe(false)
+    expect(isSilent(null)).toBe(false)
   })
 })

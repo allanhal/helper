@@ -6,7 +6,18 @@ contextBridge.exposeInMainWorld('electronAPI', {
   // Audio
   getDesktopSourceId: () => ipcRenderer.invoke('get-desktop-source-id'),
   prepareTranscriber: () => ipcRenderer.invoke('prepare-transcriber'),
-  pushLiveText: (source, id, samples) => ipcRenderer.send('live-text:push', source, id, samples),
+  pushLiveText: (source, id, samples, complete) => ipcRenderer.send('live-text:push', source, id, samples, complete),
+  pushMacAudio: (recording, samples) => ipcRenderer.send('live-text:mac-audio', recording, samples),
+  onLiveSpeakers: (cb) => {
+    const handler = (_e, update) => cb(update)
+    ipcRenderer.on('live-speakers', handler)
+    return () => ipcRenderer.removeListener('live-speakers', handler)
+  },
+  onEngineStatus: (cb) => {
+    const handler = (_e, status) => cb(status)
+    ipcRenderer.on('engine-status', handler)
+    return () => ipcRenderer.removeListener('engine-status', handler)
+  },
   onLiveText: (cb) => {
     const handler = (_e, update) => cb(update)
     ipcRenderer.on('live-text', handler)
@@ -18,7 +29,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
     return () => ipcRenderer.removeListener('live-text-ready', handler)
   },
   transcribeDraft: (samples, source) => ipcRenderer.invoke('transcribe-draft', samples, source),
-  transcribe: (samples, source, waitedMs) => ipcRenderer.invoke('transcribe', samples, source, waitedMs),
+  transcribe: (samples, source, waitedMs, id) => ipcRenderer.invoke('transcribe', samples, source, waitedMs, id),
   mergeTranscripts: (results) => ipcRenderer.invoke('merge-transcripts', results),
   saveFile: (content) => ipcRenderer.invoke('save-file', content),
   openScreenRecordingSettings: () => ipcRenderer.invoke('open-screen-recording-settings'),

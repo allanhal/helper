@@ -7,7 +7,7 @@ vi.mock('../i18n', () => ({ useI18n: () => ({ s: { err_transcription_failed: 'fa
 const pending: Array<(text: string) => void> = []
 const draftPending: Array<(text: string) => void> = []
 const phrase = (samples: number) => ({
-  id: 1, samples, voicedFrames: 50, source: 'mic' as const,
+  id: 1, samples, startMs: 0, voicedFrames: 50, source: 'mic' as const,
   read: () => new Float32Array(1), readFrom: (offset: number) => new Float32Array(samples - offset),
 })
 let setReady: (ready: boolean) => void
@@ -36,7 +36,7 @@ describe('useTranscription', () => {
     const lines: string[] = []
     let id = 1
     const add = (speaker: string) =>
-      result.current.enqueueChunk(new Float32Array(1), (r) => lines.push(`${speaker}: ${r[0].text}`), undefined, id++)
+      result.current.enqueueChunk(new Float32Array(1), (r) => { lines.push(`${speaker}: ${r[0].text}`) }, undefined, id++)
     act(() => { add('Others'); add('You'); add('Others') })
     await finish('a')
     await finish('b')

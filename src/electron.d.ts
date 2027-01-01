@@ -4,6 +4,15 @@ declare global {
     model: string
     text: string
     language?: string
+    /** [text, start ms, end ms], when known */
+    words?: Array<[string, number, number]>
+  }
+
+  /** Recording waits while the speech models load */
+  interface EngineStatus {
+    loading: boolean
+    /** Share downloaded, 0 to 1 */
+    done: number
   }
 
   type AudioSource = 'system' | 'mic'
@@ -121,14 +130,18 @@ declare global {
     platform: string
     // Audio
     getDesktopSourceId: () => Promise<string | null>
-    prepareTranscriber: () => Promise<void>
-    /** Newest sound of a phrase being spoken; a new id starts a new phrase */
-    pushLiveText: (source: AudioSource | undefined, id: number, samples: Float32Array) => void
+    prepareTranscriber: () => Promise<EngineStatus>
+    onEngineStatus: (cb: (status: EngineStatus) => void) => () => void
+    /** Newest sound of a phrase being spoken; a new id starts a new phrase, `complete` ends it */
+    pushLiveText: (source: AudioSource | undefined, id: number, samples: Float32Array, complete?: boolean) => void
+    /** The Mac's audio without gaps, for telling speakers apart */
+    pushMacAudio: (recording: number, samples: Float32Array) => void
+    onLiveSpeakers: (cb: (update: { recording: number; until: number; turns: Array<[number, number, number]> }) => void) => () => void
     onLiveText: (cb: (update: { source: AudioSource | 'mixed'; id: number; text: string }) => void) => () => void
     onLiveTextReady: (cb: (ready: boolean) => void) => () => void
     /** Text so far of a phrase still being spoken; empty when unavailable */
     transcribeDraft: (samples: Float32Array, source?: AudioSource) => Promise<string>
-    transcribe: (samples: Float32Array, source?: AudioSource, waitedMs?: number) => Promise<TranscribeResult[]>
+    transcribe: (samples: Float32Array, source?: AudioSource, waitedMs?: number, id?: number) => Promise<TranscribeResult[]>
     mergeTranscripts: (results: TranscribeResult[]) => Promise<{ ok: boolean; reason?: string }>
     saveFile: (content: string) => Promise<boolean>
     openScreenRecordingSettings: () => Promise<void>
