@@ -28,8 +28,18 @@ Deploy `landing/` (Next.js) to the homelab via Docker + Cloudflare Tunnel, model
 - Root: `pnpm ship` script, `.gitignore` (.pnpm-store).
 - Committed + pushed; deployed. Site serves on the homelab LAN and the container is healthy.
 
-### Next (manual — needs the Cloudflare dashboard)
-1. Zero Trust → Networks → Tunnels → create tunnel `helper`; add public hostname
-   `helper.allanpinheiro.com` → HTTP → `http://web:3000`. Copy the token.
-2. On the homelab: add `TUNNEL_TOKEN=<token>` to `~/helper/.env`.
-3. Re-run `pnpm ship` — it starts the tunnel automatically once the token is present.
+### Tunnel / public hostname — DONE
+- Tunnel created in Zero Trust (ID `432a83a7-0564-440c-b351-23729742b0ab`); token stored in
+  `~/helper/.env` on the homelab (never in the repo).
+- Public hostname `helper.allanpinheiro.com` → HTTP → `web:3000`. The tunnel container reaches the
+  `web` service over the shared Docker network, so no port needs to be exposed.
+- The `tunnel` compose service runs the connector on the homelab; `pnpm ship` starts it whenever
+  `TUNNEL_TOKEN` is set. Don't also run `cloudflared` as a Windows service — one connector is
+  enough (an off-network one can't resolve `web`).
+- Verified: `https://helper.allanpinheiro.com/` returns 200 with the correct title.
+
+### Next (optional)
+- Static-export + nginx variant so the Mac can build artifacts (see Decisions). NOT required —
+  the Docker build on the homelab works. Only revisit if homelab builds ever become a problem.
+- Wire `scripts/release.mjs` to also `pnpm ship` the landing page after each release, so the
+  homelab copy doesn't drift (today `pnpm release` only updates Vercel).
