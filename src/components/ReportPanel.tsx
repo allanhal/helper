@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useI18n } from '../i18n'
 
 interface ReportPanelProps {
@@ -9,20 +9,11 @@ interface ReportPanelProps {
 export function ReportPanel({ auto, onAutoChange }: ReportPanelProps) {
   const { s } = useI18n()
   const [preview, setPreview] = useState('')
-  const [state, setState] = useState<'idle' | 'sending' | 'sent' | 'failed'>('idle')
-  const [detail, setDetail] = useState('')
 
   useEffect(() => {
     window.electronAPI.previewReport()
       .then((report) => setPreview(JSON.stringify(report, null, 2)))
       .catch(console.error)
-  }, [])
-
-  const send = useCallback(async () => {
-    setState('sending')
-    const result = await window.electronAPI.sendReport()
-    setState(result.ok ? 'sent' : 'failed')
-    setDetail(result.ok ? result.id : result.reason)
   }, [])
 
   return (
@@ -52,18 +43,6 @@ export function ReportPanel({ auto, onAutoChange }: ReportPanelProps) {
         <input type="checkbox" checked={auto} onChange={(e) => onAutoChange(e.target.checked)} />
         {s.report_auto}
       </label>
-      <button
-        onClick={send}
-        disabled={state === 'sending'}
-        className="px-3 py-1.5 rounded-md font-medium disabled:opacity-50"
-        style={{ backgroundColor: 'var(--color-primary)', color: '#ffffff' }}
-      >
-        {state === 'sending' ? s.report_sending : s.report_send}
-      </button>
-      <div aria-live="polite">
-        {state === 'sent' && <span style={{ color: 'var(--color-success)' }}>{s.report_sent(detail)}</span>}
-        {state === 'failed' && <span style={{ color: 'var(--color-error)' }}>{s.report_failed(detail)}</span>}
-      </div>
     </div>
   )
 }

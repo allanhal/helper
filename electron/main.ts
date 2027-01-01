@@ -13,7 +13,7 @@ import { isNativeAudioAvailable, playTestSound, startNativeAudio, stopNativeAudi
 import { prepareWhisperServer, stopWhisperServer, transcribeWithServer } from './whisper-server.js'
 import type { Language } from './whisper-result.js'
 import { samplePerformance } from './performance-samples.js'
-import { buildReport, recordDraft, recordEvent, recordPhrase, sendReport } from './diagnostics.js'
+import { buildReport, recordDraft, recordEvent, recordPhrase, sendFinalReport, setAutoReport } from './diagnostics.js'
 
 // Validate model name: alphanumeric plus common Ollama separators such as
 // dots, colons, dashes, underscores, and slashes for namespaced models.
@@ -712,7 +712,17 @@ app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') app.quit()
 })
 
-app.on('before-quit', () => {
+let reportedBeforeQuit = false
+app.on('before-quit', (event) => {
+  if (!reportedBeforeQuit) {
+    reportedBeforeQuit = true
+    const sending = sendFinalReport()
+    if (sending) {
+      event.preventDefault()
+      void sending.finally(() => app.quit())
+      return
+    }
+  }
   stopNativeAudio()
   stopWhisperServer()
   if (ollamaProcess)     { ollamaProcess.kill();     ollamaProcess     = null }
@@ -733,7 +743,7 @@ ipcMain.handle('log', (_e, level: string, message: string, data?: unknown) => {
 })
 
 ipcMain.handle('report:preview', () => buildReport())
-ipcMain.handle('report:send', () => sendReport())
+ipcMain.handle('report:auto', (_e, on: unknown) => setAutoReport(on === true))
 
 ipcMain.handle('get-log-path', () => logger.getLogPath())
 

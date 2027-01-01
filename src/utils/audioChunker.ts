@@ -1,5 +1,5 @@
 export const TARGET_SAMPLE_RATE = 16000
-const FRAME = 320 // 20 ms
+export const FRAME = 320 // 20 ms
 const PRE_ROLL_FRAMES = 15 // keeps the soft start of the first word
 // A 600 ms pause ends a phrase. Once it's long, a breath is enough, so text keeps flowing.
 const END_SILENCE_FRAMES = 30
@@ -62,8 +62,10 @@ const toSamples = (phrase: Frame[]) => {
 
 /** Filters one audio track and cuts it into phrases at natural pauses, dropping silence. */
 export function createAudioChunker(
-  onChunk: (chunk: Float32Array) => void,
+  /** `framesAgo` is how long before the newest frame the phrase ended. */
+  onChunk: (chunk: Float32Array, framesAgo: number) => void,
   onDiscard?: () => void,
+  onFrame?: (rms: number) => void,
 ) {
   let partial = new Float32Array(FRAME)
   let filled = 0
@@ -75,17 +77,18 @@ export function createAudioChunker(
   let silentRun = 0
   let phraseId = 0
 
-  const emit = (phrase: Frame[]) => {
+  const emit = (phrase: Frame[], framesAgo: number) => {
     phraseId++
     if (phrase.filter((f) => f.voiced).length < MIN_VOICED_FRAMES) {
       onDiscard?.()
       return
     }
-    onChunk(toSamples(phrase))
+    onChunk(toSamples(phrase), framesAgo)
   }
 
   const handleFrame = (samples: Float32Array) => {
     const rms = rmsOf(samples)
+    onFrame?.(rms)
     noise = Math.max(1e-5, Math.min(rms, noise * NOISE_RISE))
     const threshold = Math.min(MAX_THRESHOLD, Math.max(MIN_THRESHOLD, noise * NOISE_RATIO))
     // Once speaking, a lower bar keeps soft word endings
@@ -104,13 +107,13 @@ export function createAudioChunker(
     const pause = frames.length >= LONG_PHRASE_FRAMES ? LONG_END_SILENCE_FRAMES : END_SILENCE_FRAMES
     if (silentRun >= pause) {
       const end = frames.length - silentRun + TAIL_FRAMES
-      emit(frames.slice(0, end))
+      emit(frames.slice(0, end), frames.length - end)
       frames = frames.slice(end).slice(-PRE_ROLL_FRAMES)
       speaking = false
       silentRun = 0
     } else if (frames.length >= MAX_FRAMES) {
       const cut = quietestFrame(frames, frames.length - CUT_WINDOW_FRAMES)
-      emit(frames.slice(0, cut))
+      emit(frames.slice(0, cut), frames.length - cut)
       frames = frames.slice(cut)
     }
   }
@@ -144,7 +147,7 @@ export function createAudioChunker(
     },
     /** Emits the phrase in progress, so stopping mid-sentence keeps the last words. */
     flush() {
-      if (speaking) emit(frames)
+      if (speaking) emit(frames, 0)
       frames = []
       speaking = false
       silentRun = 0

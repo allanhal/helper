@@ -3,7 +3,7 @@ import { randomUUID } from 'crypto'
 import { logger, recentLog } from './logger.js'
 import { getHardware, getSamples, takeSample } from './performance-samples.js'
 
-// Diagnostics sent after each recording unless the user turns it off. Everything here is listed explicitly rather than
+// Diagnostics sent automatically unless the user turns it off. Everything here is listed explicitly rather than
 // taken from the log: never add audio, transcript text, questions, answers or file paths.
 
 const REPORT_URL = (!app.isPackaged && process.env.REPORT_URL) || 'https://helper.allanpinheiro.com/api/reports'
@@ -44,6 +44,9 @@ export function recordDraft(ms: number) {
 }
 
 export function recordPhrase(stats: PhraseStats) {
+  phraseCount++
+  lastPhraseAt = Date.now()
+  firstPhraseAt ||= lastPhraseAt
   phrases.push({ atMs: Date.now() - launchedAt, ...stats })
   if (phrases.length > MAX_PHRASES) phrases.shift()
 }
@@ -110,22 +113,68 @@ export async function buildReport() {
   }
 }
 
-export async function sendReport(): Promise<{ ok: true; id: string } | { ok: false; reason: string }> {
+async function sendReport(timeoutMs = 15_000): Promise<boolean> {
   try {
     const res = await fetch(REPORT_URL, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify(await buildReport()),
-      signal: AbortSignal.timeout(15_000),
+      signal: AbortSignal.timeout(timeoutMs),
     })
-    const body = await res.json().catch(() => null) as { id?: unknown; error?: unknown } | null
-    if (!res.ok || typeof body?.id !== 'string') {
-      return { ok: false, reason: typeof body?.error === 'string' ? body.error : `HTTP ${res.status}` }
-    }
-    logger.info('Report sent', { id: body.id })
-    return { ok: true, id: body.id }
+    if (!res.ok) throw new Error(`Report server HTTP ${res.status}`)
+    logger.info('Report sent')
+    return true
   } catch (err) {
     logger.warn('Sending report failed', err)
-    return { ok: false, reason: err instanceof Error ? err.message : 'Network error' }
+    return false
   }
+}
+
+// Reports go out by themselves: soon after speech starts, every few minutes, once it goes quiet
+// and when the app quits. Each one replaces the previous one from the same launch.
+const CHECK_EVERY_MS = 10_000
+const FIRST_AFTER_MS = 30_000
+const SEND_EVERY_MS = 5 * 60_000
+const QUIET_MS = 15_000
+const RETRY_AFTER_MS = 60_000
+const QUIT_TIMEOUT_MS = 2000
+
+let timer: NodeJS.Timeout | null = null
+let phraseCount = 0
+let firstPhraseAt = 0
+let lastPhraseAt = 0
+let sentCount = 0
+let sentAt = 0
+let nextTryAt = 0
+let sending = false
+
+export function isReportDue(now: number): boolean {
+  if (phraseCount === sentCount || now < nextTryAt) return false
+  if (now - lastPhraseAt >= QUIET_MS) return true
+  return now - (sentAt || firstPhraseAt) >= (sentAt ? SEND_EVERY_MS : FIRST_AFTER_MS)
+}
+
+async function sendIfDue() {
+  if (sending || !isReportDue(Date.now())) return
+  sending = true
+  const count = phraseCount
+  if (await sendReport()) {
+    sentCount = count
+    sentAt = Date.now()
+  } else {
+    nextTryAt = Date.now() + RETRY_AFTER_MS
+  }
+  sending = false
+}
+
+export function setAutoReport(on: boolean) {
+  if (timer) clearInterval(timer)
+  timer = on ? setInterval(() => { void sendIfDue() }, CHECK_EVERY_MS) : null
+}
+
+/** Null when there is nothing new to send, so quitting isn't held up. */
+export function sendFinalReport(): Promise<unknown> | null {
+  if (!timer || phraseCount === sentCount) return null
+  setAutoReport(false)
+  return sendReport(QUIT_TIMEOUT_MS)
 }

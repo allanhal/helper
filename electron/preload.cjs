@@ -30,7 +30,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   },
   // Diagnostics reports
   previewReport: () => ipcRenderer.invoke('report:preview'),
-  sendReport: () => ipcRenderer.invoke('report:send'),
+  setAutoReport: (on) => ipcRenderer.invoke('report:auto', on),
   // Logging
   log: (level, message, data) => ipcRenderer.invoke('log', level, message, data),
   getLogPath: () => ipcRenderer.invoke('get-log-path'),

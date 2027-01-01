@@ -16,7 +16,7 @@ export interface Draft {
 
 const DRAFT_MIN_NEW_SAMPLES = 4800 // 300 ms
 const DRAFT_MIN_GAP_MS = 100
-const SLOW_DRAFT_MS = 1000
+const SLOW_DRAFT_MS = 2500
 
 const keyOf = (source?: AudioSource) => source ?? 'mixed'
 
@@ -73,7 +73,7 @@ export function useTranscription() {
     } catch { /* the finished phrase reports any real problem */ } finally {
       const took = performance.now() - started
       // On a slow computer, leave room for finished phrases
-      state.nextAt = performance.now() + (took > SLOW_DRAFT_MS ? took : DRAFT_MIN_GAP_MS)
+      state.nextAt = performance.now() + (took > SLOW_DRAFT_MS ? took : Math.max(DRAFT_MIN_GAP_MS, took / 5))
       state.busy = false
     }
   }, [])
@@ -118,6 +118,7 @@ export function useTranscription() {
     enqueueChunk,
     cancelTranscription,
     updateDrafts,
+    dropDraft,
     drafts,
     isTranscribing,
     error,

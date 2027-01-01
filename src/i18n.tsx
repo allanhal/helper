@@ -16,18 +16,14 @@ const en = {
 
   // ── Diagnostics report ─────────────────────────────────
   btn_report: 'Report',
-  report_title: 'Send a report',
+  report_title: 'Automatic reports',
   report_intro: 'Speed, errors and Mac details only. Never audio or transcript text.',
   report_preview: 'See what is sent',
-  report_auto: 'Send after each recording',
-  report_send: 'Send report',
-  report_sending: 'Sending\u2026',
-  report_sent: (id: string) => `Sent. Code: ${id}`,
-  report_failed: (reason: string) => `Not sent: ${reason}`,
+  report_auto: 'Send automatically',
 
   // ── Audio setup ───────────────────────────
   setup_title: 'Set up audio',
-  setup_intro: 'Meeting Helper needs to hear your microphone and your Mac. macOS will ask for both. Audio and text never leave this Mac. Speed, error and hardware reports are sent after each recording; you can turn this off under Report.',
+  setup_intro: 'Meeting Helper needs to hear your microphone and your Mac. macOS will ask for both. Audio and text never leave this Mac. Speed, error and hardware reports are sent automatically; you can turn this off under Report.',
   setup_mic: 'Microphone',
   setup_system: 'Mac audio',
   setup_test: 'Allow and test',
@@ -263,18 +259,14 @@ const pt: Strings = {
 
   // ── Diagnostics report ─────────────────────────────────
   btn_report: 'Relatório',
-  report_title: 'Enviar relatório',
+  report_title: 'Relatórios automáticos',
   report_intro: 'Só velocidade, erros e dados do Mac. Nunca áudio nem texto da transcrição.',
   report_preview: 'Ver o que é enviado',
-  report_auto: 'Enviar após cada gravação',
-  report_send: 'Enviar relatório',
-  report_sending: 'Enviando\u2026',
-  report_sent: (id: string) => `Enviado. Código: ${id}`,
-  report_failed: (reason: string) => `Não enviado: ${reason}`,
+  report_auto: 'Enviar automaticamente',
 
   // ── Audio setup ───────────────────────────
   setup_title: 'Configurar áudio',
-  setup_intro: 'O Meeting Helper precisa ouvir seu microfone e o seu Mac. O macOS vai pedir as duas permissões. Áudio e texto nunca saem deste Mac. Relatórios de velocidade, erros e hardware são enviados após cada gravação; você pode desligar em Relatório.',
+  setup_intro: 'O Meeting Helper precisa ouvir seu microfone e o seu Mac. O macOS vai pedir as duas permissões. Áudio e texto nunca saem deste Mac. Relatórios de velocidade, erros e hardware são enviados automaticamente; você pode desligar em Relatório.',
   setup_mic: 'Microfone',
   setup_system: 'Áudio do Mac',
   setup_test: 'Permitir e testar',

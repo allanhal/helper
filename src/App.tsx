@@ -114,7 +114,6 @@ function MainApp({ nativeAudio, onAudioTest }: MainAppProps) {
   const [showReport, setShowReport] = useState(false)
   const [autoReport, setAutoReport] = useStorage<boolean>('helper-auto-report', true)
   const reportRef = useRef<HTMLDivElement | null>(null)
-  const reportDueRef = useRef(false)
   const [showHistory, setShowHistory] = useState(false)
   const [showModelPicker, setShowModelPicker] = useState(false)
   const [showOllamaPicker, setShowOllamaPicker] = useState(false)
@@ -162,7 +161,7 @@ function MainApp({ nativeAudio, onAudioTest }: MainAppProps) {
     })
   }, [setFontSize])
 
-  const { enqueueChunk, cancelTranscription, updateDrafts, drafts, isTranscribing, error: transcriptionError } = useTranscription()
+  const { enqueueChunk, cancelTranscription, updateDrafts, dropDraft, drafts, isTranscribing, error: transcriptionError } = useTranscription()
 
   const handleNewChunk = useCallback((chunk: Float32Array, source?: AudioSource) => {
     const label = source ? `${source === 'mic' ? s.label_you : s.label_others}: ` : ''
@@ -194,7 +193,7 @@ function MainApp({ nativeAudio, onAudioTest }: MainAppProps) {
   const {
     start, stop, peekPhrases, isRecording, error: captureError,
     nativeStatus, audioLevel, micMuted, speakerMuted, toggleMicMute, toggleSpeakerMute,
-  } = useAudioCapture(handleNewChunk)
+  } = useAudioCapture(handleNewChunk, dropDraft)
 
   useEffect(() => {
     if (!isRecording) return
@@ -202,19 +201,7 @@ function MainApp({ nativeAudio, onAudioTest }: MainAppProps) {
     return () => clearInterval(timer)
   }, [isRecording, updateDrafts, peekPhrases])
 
-  // Once a recording is over and its last phrases are done, unless the user turned it off
-  useEffect(() => {
-    if (isRecording) {
-      reportDueRef.current = true
-      return
-    }
-    if (!reportDueRef.current || isTranscribing) return
-    const timer = setTimeout(() => {
-      reportDueRef.current = false
-      if (autoReport) window.electronAPI.sendReport().catch(console.error)
-    }, 1000)
-    return () => clearTimeout(timer)
-  }, [isRecording, isTranscribing, autoReport])
+  useEffect(() => { window.electronAPI.setAutoReport(autoReport).catch(console.error) }, [autoReport])
 
   useEffect(() => {
     if (!showReport) return

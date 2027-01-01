@@ -10,7 +10,7 @@ export const dynamic = "force-dynamic";
 
 const MAX_BYTES = 256 * 1024;
 const MAX_TOTAL_BYTES = 500 * 1024 * 1024;
-const MAX_PER_HOUR = 30;
+const MAX_PER_HOUR = 120;
 const HOUR = 3_600_000;
 
 // Addresses are only held here, in memory, to limit abuse. They are never stored.

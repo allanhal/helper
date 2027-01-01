@@ -6,6 +6,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [1.2.1] - 2027-01-01
+
+### Changed
+
+- Reports are sent fully automatically, also during long recordings and when the app quits
+
+### Fixed
+
+- Without headphones, the mic picked up the Mac's own audio, so everything was transcribed twice and repeated as "You"
+- Live text updates more often on Macs with smaller graphics chips
+
 ## [1.2.0] - 2027-01-01
 
 ### Added

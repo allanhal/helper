@@ -1,6 +1,7 @@
 import { useState, useCallback, useEffect, useRef } from 'react'
 import { useI18n } from '../i18n'
-import { createAudioChunker, pcm16ToFloat32, TARGET_SAMPLE_RATE, type AudioChunker, type OpenPhrase } from '../utils/audioChunker'
+import { createLoudnessHistory, isEcho, type LoudnessHistory } from '../utils/echo'
+import { createAudioChunker, FRAME, pcm16ToFloat32, TARGET_SAMPLE_RATE, type AudioChunker, type OpenPhrase } from '../utils/audioChunker'
 
 const AUDIO_DEBUG = import.meta.env.VITE_AUDIO_DEBUG === '1'
 const AUDIO_DEBUG_FLUSH_INTERVAL = 32
@@ -36,7 +37,18 @@ type Track = AudioSource | 'mixed'
  */
 export type SpokenPhrase = OpenPhrase & { source?: AudioSource }
 
-export function useAudioCapture(onChunk: (chunk: Float32Array, source?: AudioSource) => void) {
+interface FinishedPhrase {
+  chunk: Float32Array
+  framesAgo: number
+  /** Frames the track had received when the phrase was cut */
+  seen: number
+}
+
+export function useAudioCapture(
+  onChunk: (chunk: Float32Array, source?: AudioSource) => void,
+  /** The mic's phrase turned out to be the Mac's own audio */
+  onEcho?: (source: AudioSource) => void,
+) {
   const { s } = useI18n()
   const [isRecording, setIsRecording] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -49,7 +61,11 @@ export function useAudioCapture(onChunk: (chunk: Float32Array, source?: AudioSou
   const systemStreamRef = useRef<MediaStream | null>(null)
   const micStreamRef = useRef<MediaStream | null>(null)
   const chunkersRef = useRef<Partial<Record<Track, AudioChunker>>>({})
+  const loudnessRef = useRef<Partial<Record<Track, LoudnessHistory>>>({})
+  const finishedRef = useRef<FinishedPhrase[]>([])
+  const frameRmsRef = useRef<number[]>([])
   const onChunkRef = useRef(onChunk)
+  const onEchoRef = useRef(onEcho)
   const mutedRef = useRef({ mic: false, system: false })
   // Set while the native helper is in use; calling it unsubscribes and stops the helper.
   const stopNativeRef = useRef<(() => void) | null>(null)
@@ -59,7 +75,7 @@ export function useAudioCapture(onChunk: (chunk: Float32Array, source?: AudioSou
   const audioDebugStatsRef = useRef<AudioDebugStats>({ ...EMPTY_AUDIO_DEBUG_STATS })
   const smoothedLevelRef = useRef<Partial<Record<Track, number>>>({})
 
-  useEffect(() => { onChunkRef.current = onChunk }, [onChunk])
+  useEffect(() => { onChunkRef.current = onChunk; onEchoRef.current = onEcho }, [onChunk, onEcho])
   useEffect(() => { mutedRef.current = { mic: micMuted, system: speakerMuted } }, [micMuted, speakerMuted])
 
   const flushAudioDebugStats = useCallback((reason: 'interval' | 'stop') => {
@@ -80,15 +96,37 @@ export function useAudioCapture(onChunk: (chunk: Float32Array, source?: AudioSou
     audioDebugStatsRef.current = { ...EMPTY_AUDIO_DEBUG_STATS }
   }, [])
 
+  const micEchoes = useCallback((end: number, frames: number): boolean => {
+    const { mic, system } = loudnessRef.current
+    return !!mic && !!system && isEcho(mic, system, end, frames)
+  }, [])
+
+  const emitFinished = useCallback((track: Track) => {
+    const loudness = loudnessRef.current[track] ??= createLoudnessHistory()
+    const rms = frameRmsRef.current.splice(0)
+    if (rms.length > 0) loudness.add(rms, performance.now())
+    for (const { chunk, framesAgo, seen } of finishedRef.current.splice(0)) {
+      const end = loudness.last() - framesAgo - (rms.length - seen)
+      if (track === 'mic' && micEchoes(end, Math.round(chunk.length / FRAME))) {
+        window.electronAPI.log('info', 'Mic phrase skipped: echo of the Mac', { seconds: +(chunk.length / TARGET_SAMPLE_RATE).toFixed(1) })
+        onEchoRef.current?.(track)
+      } else {
+        onChunkRef.current(chunk, track === 'mixed' ? undefined : track)
+      }
+    }
+  }, [micEchoes])
+
   const processAudio = useCallback((input: Float32Array, track: Track) => {
     const chunker = chunkersRef.current[track] ??= createAudioChunker(
-      (chunk) => {
+      (chunk, framesAgo) => {
         if (AUDIO_DEBUG) audioDebugStatsRef.current.emittedChunks++
-        onChunkRef.current(chunk, track === 'mixed' ? undefined : track)
+        finishedRef.current.push({ chunk, framesAgo, seen: frameRmsRef.current.length })
       },
       () => { if (AUDIO_DEBUG) audioDebugStatsRef.current.skippedSilentChunks++ },
+      (frameRms) => { frameRmsRef.current.push(frameRms) },
     )
     const rms = chunker.push(input)
+    emitFinished(track)
 
     // Update audio level meter (smoothed per track, showing the louder one)
     const target = Math.min(1, rms * 6)
@@ -107,7 +145,7 @@ export function useAudioCapture(onChunk: (chunk: Float32Array, source?: AudioSou
         flushAudioDebugStats('interval')
       }
     }
-  }, [flushAudioDebugStats])
+  }, [flushAudioDebugStats, emitFinished])
 
   const releaseNative = useCallback(() => {
     stopNativeRef.current?.()
@@ -143,6 +181,7 @@ export function useAudioCapture(onChunk: (chunk: Float32Array, source?: AudioSou
     const startId = ++startIdRef.current
     releaseNative()
     chunkersRef.current = {}
+    loudnessRef.current = {}
     smoothedLevelRef.current = {}
 
     try {
@@ -248,7 +287,10 @@ export function useAudioCapture(onChunk: (chunk: Float32Array, source?: AudioSou
     startIdRef.current++
     releaseNative()
     setNativeStatus(null)
-    for (const chunker of Object.values(chunkersRef.current)) chunker.flush()
+    for (const [track, chunker] of Object.entries(chunkersRef.current) as Array<[Track, AudioChunker]>) {
+      chunker.flush()
+      emitFinished(track)
+    }
     if (systemStreamRef.current) {
       systemStreamRef.current.getTracks().forEach(t => t.stop())
       systemStreamRef.current = null
@@ -266,17 +308,21 @@ export function useAudioCapture(onChunk: (chunk: Float32Array, source?: AudioSou
       audioContextRef.current = null
     }
     chunkersRef.current = {}
+    loudnessRef.current = {}
     smoothedLevelRef.current = {}
     setAudioLevel(0)
     setIsRecording(false)
-  }, [flushAudioDebugStats, releaseNative])
+  }, [flushAudioDebugStats, releaseNative, emitFinished])
 
   /** What is being said right now, per speaker. */
   const peekPhrases = useCallback((): SpokenPhrase[] =>
     (Object.entries(chunkersRef.current) as Array<[Track, AudioChunker]>).flatMap(([track, chunker]) => {
       const phrase = chunker.peek()
-      return phrase ? [{ ...phrase, source: track === 'mixed' ? undefined : track }] : []
-    }), [])
+      if (!phrase) return []
+      const end = loudnessRef.current[track]?.last() ?? 0
+      if (track === 'mic' && micEchoes(end, phrase.samples / FRAME)) return []
+      return [{ ...phrase, source: track === 'mixed' ? undefined : track }]
+    }), [micEchoes])
 
   const toggleMicMute = useCallback(() => {
     setMicMuted(prev => {

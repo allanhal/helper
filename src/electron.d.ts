@@ -139,7 +139,7 @@ declare global {
     onNativeAudioStatus: (cb: (status: NativeAudioStatus) => void) => () => void
     // Diagnostics reports
     previewReport: () => Promise<unknown>
-    sendReport: () => Promise<{ ok: true; id: string } | { ok: false; reason: string }>
+    setAutoReport: (on: boolean) => Promise<void>
     // Logging
     log: (level: 'info' | 'warn' | 'error', message: string, data?: unknown) => Promise<void>
     getLogPath: () => Promise<string>

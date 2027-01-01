@@ -25,17 +25,23 @@ export function median(values: number[]): number | null {
   return sorted[Math.floor(sorted.length / 2)] ?? null;
 }
 
-/** Newest first. */
+/** Newest first. An app sends several reports while it runs, each including the ones before. */
 export async function latestReports(limit: number): Promise<StoredReport[]> {
   const dir = process.env.REPORTS_DIR;
   if (!dir) return [];
   const files = (await readdir(dir).catch(() => [])).filter((f) => f.endsWith(".jsonl")).sort().reverse();
   const found: StoredReport[] = [];
+  const launches = new Set<string>();
   for (const file of files) {
     const lines = (await readFile(path.join(dir, file), "utf8")).split("\n").filter(Boolean).reverse();
     for (const line of lines) {
       try {
         const entry = asFields(JSON.parse(line));
+        const launch = asFields(entry.report).launchId;
+        if (typeof launch === "string") {
+          if (launches.has(launch)) continue;
+          launches.add(launch);
+        }
         found.push({ id: asText(entry.id), receivedAt: asText(entry.receivedAt), report: asFields(entry.report) });
       } catch {
         // A line cut short by a crash
