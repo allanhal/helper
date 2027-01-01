@@ -13,13 +13,22 @@ import { UnderstandingPanel } from './components/UnderstandingPanel'
 import { HistoryPanel } from './components/HistoryPanel'
 import { OllamaManager } from './components/OllamaManager'
 import { FirstRunDownload } from './components/FirstRunDownload'
+import { AudioSetup } from './components/AudioSetup'
 import { useI18n } from './i18n'
 import './index.css'
 
 function App() {
   const [firstRunNeeded, setFirstRunNeeded] = useState<boolean | null>(null)
   const [firstRunModel, setFirstRunModel] = useState<string>('large-v3-turbo')
+  const [nativeAudio, setNativeAudio] = useState<boolean | null>(null)
+  const [setupDone, setSetupDone] = useStorage<boolean>('helper-audio-setup-done', false)
+  const showSetup = nativeAudio === true && !setupDone
 
+  useEffect(() => {
+    window.electronAPI.nativeAudioAvailable().then(setNativeAudio).catch(() => setNativeAudio(false))
+  }, [])
+
+  // Runs again after audio setup: the download may have finished while that was on screen
   useEffect(() => {
     window.electronAPI.ensureDefaultModel().then((res) => {
       setFirstRunModel(res.model)
@@ -29,9 +38,13 @@ function App() {
       // and can retry instead of silently skipping to a broken main app
       setFirstRunNeeded(true)
     })
-  }, [])
+  }, [showSetup])
 
-  if (firstRunNeeded === null) {
+  if (showSetup) {
+    return <AudioSetup onDone={() => setSetupDone(true)} />
+  }
+
+  if (firstRunNeeded === null || nativeAudio === null) {
     return (
       <div className="h-screen flex items-center justify-center" style={{ backgroundColor: 'var(--bg-primary)', color: 'var(--text-primary)' }}>
         <span>Loading...</span>
@@ -43,10 +56,20 @@ function App() {
     return <FirstRunDownload model={firstRunModel} onDone={() => setFirstRunNeeded(false)} />
   }
 
-  return <MainApp />
+  return (
+    <MainApp
+      nativeAudio={nativeAudio}
+      onAudioTest={() => setSetupDone(false)}
+    />
+  )
 }
 
-function MainApp() {
+interface MainAppProps {
+  nativeAudio: boolean
+  onAudioTest: () => void
+}
+
+function MainApp({ nativeAudio, onAudioTest }: MainAppProps) {
   const { s } = useI18n()
 
   const [fontSize, setFontSize] = useStorage<number>('helper-font-size', 13)
@@ -136,14 +159,15 @@ function MainApp() {
 
   const { enqueueChunk, cancelTranscription, isTranscribing, error: transcriptionError } = useTranscription()
 
-  const handleNewChunk = useCallback((chunk: Float32Array) => {
+  const handleNewChunk = useCallback((chunk: Float32Array, source?: AudioSource) => {
+    const label = source ? `${source === 'mic' ? s.label_you : s.label_others}: ` : ''
     lastChunkRef.current = chunk
     // Run whisper.cpp models via existing transcribe pipeline
     enqueueChunk(chunk, (results) => {
       setTranscripts((prev) => {
         const next = { ...prev }
         for (const r of results) {
-          next[r.model] = (next[r.model] ? next[r.model] + '\n' : '') + r.text
+          next[r.model] = (next[r.model] ? next[r.model] + '\n' : '') + label + r.text
         }
         return next
       })
@@ -151,10 +175,10 @@ function MainApp() {
       if (lang) setDetectedLanguage(lang)
       if (understandingActive && results.length > 0) {
         const text = results[0].text.trim()
-        if (text) pushTranscriptChunk(text)
+        if (text) pushTranscriptChunk(label + text)
       }
     })
-  }, [enqueueChunk, understandingActive, pushTranscriptChunk])
+  }, [enqueueChunk, understandingActive, pushTranscriptChunk, s.label_you, s.label_others])
 
   const handleMerge = useCallback(async (results: TranscribeResult[]) => {
     setMergeError(null)
@@ -164,7 +188,7 @@ function MainApp() {
 
   const {
     start, stop, isRecording, error: captureError,
-    audioLevel, micMuted, speakerMuted, toggleMicMute, toggleSpeakerMute,
+    nativeStatus, audioLevel, micMuted, speakerMuted, toggleMicMute, toggleSpeakerMute,
   } = useAudioCapture(handleNewChunk)
 
   // Pause/resume LLM threads based on recording state
@@ -178,14 +202,16 @@ function MainApp() {
   }, [isRecording, understandingActive])
 
   const handleStart = useCallback(async () => {
+    window.electronAPI.prepareTranscriber().catch(console.error)
     try { await start() } catch { /* surfaced via captureError */ }
   }, [start])
 
   const handleClear = useCallback(() => {
     setTranscripts({})
     setDetectedLanguage(null)
+    cancelTranscription()
     clearUnderstanding()
-  }, [clearUnderstanding])
+  }, [clearUnderstanding, cancelTranscription])
 
   const handleSave = useCallback(async () => {
     const values = Object.values(transcripts)
@@ -215,7 +241,7 @@ function MainApp() {
         status={status}
         errorMessage={activeError}
         onStart={handleStart}
-        onStop={() => { stop(); cancelTranscription() }}
+        onStop={stop}
         onClear={handleClear}
         onSave={handleSave}
         onToggleHistory={() => setShowHistory((v) => !v)}
@@ -288,6 +314,15 @@ function MainApp() {
         </div>
 
         <AudioMeter level={audioLevel} isActive={isRecording} wide />
+        {nativeAudio && !isRecording && (
+          <button
+            onClick={onAudioTest}
+            className="text-xs flex-shrink-0 transition-opacity hover:opacity-70"
+            style={{ color: 'var(--text-secondary)' }}
+          >
+            {s.btn_audio_test}
+          </button>
+        )}
         <div className="flex-1" />
 
         <div className="flex items-center gap-2 flex-shrink-0 pl-2">
@@ -341,6 +376,16 @@ function MainApp() {
 
         </div>
       </div>
+
+      {isRecording && nativeStatus && (!nativeStatus.mic || !nativeStatus.system) && (
+        <div
+          role="alert"
+          className="px-4 py-1.5 text-xs border-b"
+          style={{ borderColor: 'var(--border-color)', color: 'var(--color-warning)' }}
+        >
+          {[!nativeStatus.mic && s.warn_mic_off, !nativeStatus.system && s.warn_system_off].filter(Boolean).join(' ')}
+        </div>
+      )}
 
       <div className="flex-1 overflow-hidden flex">
         <div style={{ width: understandingWidth, flexShrink: 0, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>

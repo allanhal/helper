@@ -1,15 +1,7 @@
 import { useState, useCallback, useEffect, useRef } from 'react'
 import { useI18n } from '../i18n'
+import { createAudioChunker, pcm16ToFloat32, TARGET_SAMPLE_RATE, type AudioChunker } from '../utils/audioChunker'
 
-const TARGET_SAMPLE_RATE = 16000
-const CHUNK_DURATION_SECONDS = 3
-const REQUIRED_SAMPLES = TARGET_SAMPLE_RATE * CHUNK_DURATION_SECONDS
-// Chunks with RMS below this threshold are treated as silence and skipped.
-// 0.015 catches ambient noise (fan hum, HVAC) that 0.01 would let through,
-// while still capturing quiet speech.
-const SILENCE_THRESHOLD = 0.015
-// High-pass filter cutoff (~80Hz) — removes low-frequency hum/rumble
-const HP_ALPHA = 0.995
 const AUDIO_DEBUG = import.meta.env.VITE_AUDIO_DEBUG === '1'
 const AUDIO_DEBUG_FLUSH_INTERVAL = 32
 
@@ -35,7 +27,14 @@ const EMPTY_AUDIO_DEBUG_STATS: AudioDebugStats = {
   maxRms: 0,
 }
 
-export function useAudioCapture(onChunk: (chunk: Float32Array) => void) {
+/** 'mixed' is the browser-capture fallback, where mic and system audio share one track. */
+type Track = AudioSource | 'mixed'
+
+/**
+ * Captures system audio and the mic. On macOS 14.2+ this uses the native helper, which keeps
+ * them as separate tracks; elsewhere it uses browser capture and chunks carry no source.
+ */
+export function useAudioCapture(onChunk: (chunk: Float32Array, source?: AudioSource) => void) {
   const { s } = useI18n()
   const [isRecording, setIsRecording] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -47,12 +46,19 @@ export function useAudioCapture(onChunk: (chunk: Float32Array) => void) {
   const processorRef = useRef<ScriptProcessorNode | null>(null)
   const systemStreamRef = useRef<MediaStream | null>(null)
   const micStreamRef = useRef<MediaStream | null>(null)
-  const accumulationRef = useRef<Float32Array[]>([])
+  const chunkersRef = useRef<Partial<Record<Track, AudioChunker>>>({})
+  const onChunkRef = useRef(onChunk)
+  const mutedRef = useRef({ mic: false, system: false })
+  // Set while the native helper is in use; calling it unsubscribes and stops the helper.
+  const stopNativeRef = useRef<(() => void) | null>(null)
+  const startIdRef = useRef(0)
+  const [nativeStatus, setNativeStatus] = useState<NativeAudioStatus | null>(null)
 
   const audioDebugStatsRef = useRef<AudioDebugStats>({ ...EMPTY_AUDIO_DEBUG_STATS })
-  const smoothedLevelRef = useRef(0)
-  const hpPrevInputRef = useRef(0)
-  const hpPrevOutputRef = useRef(0)
+  const smoothedLevelRef = useRef<Partial<Record<Track, number>>>({})
+
+  useEffect(() => { onChunkRef.current = onChunk }, [onChunk])
+  useEffect(() => { mutedRef.current = { mic: micMuted, system: speakerMuted } }, [micMuted, speakerMuted])
 
   const flushAudioDebugStats = useCallback((reason: 'interval' | 'stop') => {
     if (!AUDIO_DEBUG) return
@@ -72,82 +78,77 @@ export function useAudioCapture(onChunk: (chunk: Float32Array) => void) {
     audioDebugStatsRef.current = { ...EMPTY_AUDIO_DEBUG_STATS }
   }, [])
 
-  const processAudio = useCallback(
-    (inputData: Float32Array) => {
-      // High-pass filter: y[n] = α * (y[n-1] + x[n] - x[n-1])
-      const filtered = new Float32Array(inputData.length)
-      for (let i = 0; i < inputData.length; i++) {
-        filtered[i] = HP_ALPHA * (hpPrevOutputRef.current + inputData[i] - hpPrevInputRef.current)
-        hpPrevInputRef.current = inputData[i]
-        hpPrevOutputRef.current = filtered[i]
+  const processAudio = useCallback((input: Float32Array, track: Track) => {
+    const chunker = chunkersRef.current[track] ??= createAudioChunker(
+      (chunk) => {
+        if (AUDIO_DEBUG) audioDebugStatsRef.current.emittedChunks++
+        onChunkRef.current(chunk, track === 'mixed' ? undefined : track)
+      },
+      () => { if (AUDIO_DEBUG) audioDebugStatsRef.current.skippedSilentChunks++ },
+    )
+    const rms = chunker.push(input)
+
+    // Update audio level meter (smoothed per track, showing the louder one)
+    const target = Math.min(1, rms * 6)
+    const previous = smoothedLevelRef.current[track] ?? 0
+    smoothedLevelRef.current[track] = target > previous
+      ? target * 0.8 + previous * 0.2
+      : target * 0.1 + previous * 0.9
+    setAudioLevel(Math.max(...Object.values(smoothedLevelRef.current)))
+
+    if (AUDIO_DEBUG) {
+      const stats = audioDebugStatsRef.current
+      stats.processedBuffers++
+      stats.rmsSum += rms
+      stats.maxRms = Math.max(stats.maxRms, rms)
+      if (stats.processedBuffers % AUDIO_DEBUG_FLUSH_INTERVAL === 0) {
+        flushAudioDebugStats('interval')
       }
+    }
+  }, [flushAudioDebugStats])
 
-      // Compute RMS on filtered audio
-      let sum = 0
-      for (let i = 0; i < filtered.length; i++) sum += filtered[i] * filtered[i]
-      const rms = Math.sqrt(sum / filtered.length)
+  const releaseNative = useCallback(() => {
+    stopNativeRef.current?.()
+    stopNativeRef.current = null
+  }, [])
 
-      // Update audio level meter (smoothed)
-      const target = Math.min(1, rms * 6)
-      smoothedLevelRef.current = target > smoothedLevelRef.current
-        ? target * 0.8 + smoothedLevelRef.current * 0.2
-        : target * 0.1 + smoothedLevelRef.current * 0.9
-      setAudioLevel(smoothedLevelRef.current)
-
-      if (AUDIO_DEBUG) {
-        const stats = audioDebugStatsRef.current
-        stats.processedBuffers++
-        stats.rmsSum += rms
-        stats.maxRms = Math.max(stats.maxRms, rms)
-        if (stats.processedBuffers % AUDIO_DEBUG_FLUSH_INTERVAL === 0) {
-          flushAudioDebugStats('interval')
-        }
-      }
-
-      accumulationRef.current.push(filtered)
-      let total = 0
-      for (const arr of accumulationRef.current) total += arr.length
-
-      while (total >= REQUIRED_SAMPLES) {
-        const chunk = new Float32Array(REQUIRED_SAMPLES)
-        let copied = 0
-        const idx = 0
-        while (copied < REQUIRED_SAMPLES) {
-          const arr = accumulationRef.current[idx]
-          const remaining = REQUIRED_SAMPLES - copied
-          if (arr.length <= remaining) {
-            chunk.set(arr, copied)
-            copied += arr.length
-            accumulationRef.current.splice(idx, 1)
-          } else {
-            chunk.set(arr.subarray(0, remaining), copied)
-            accumulationRef.current[idx] = arr.subarray(remaining)
-            copied += remaining
-            break
-          }
-        }
-        total -= REQUIRED_SAMPLES
-
-        // Skip chunk if it's mostly silence — avoids Whisper hallucinations
-        let chunkSum = 0
-        for (let i = 0; i < chunk.length; i++) chunkSum += chunk[i] * chunk[i]
-        const chunkRms = Math.sqrt(chunkSum / chunk.length)
-        if (chunkRms >= SILENCE_THRESHOLD) {
-          if (AUDIO_DEBUG) audioDebugStatsRef.current.emittedChunks++
-          onChunk(chunk)
-        } else {
-          if (AUDIO_DEBUG) audioDebugStatsRef.current.skippedSilentChunks++
-        }
-      }
-    },
-    [flushAudioDebugStats, onChunk]
-  )
+  const startNative = useCallback(async (startId: number) => {
+    const unsubFrame = window.electronAPI.onNativeAudioFrame(({ source, pcm }) => {
+      const samples = pcm16ToFloat32(pcm)
+      // Muted tracks still run as silence, so audio from before and after isn't joined
+      if (mutedRef.current[source]) samples.fill(0)
+      processAudio(samples, source)
+    })
+    const unsubStatus = window.electronAPI.onNativeAudioStatus(setNativeStatus)
+    stopNativeRef.current = () => {
+      unsubFrame()
+      unsubStatus()
+      window.electronAPI.stopNativeAudio().catch(console.error)
+    }
+    const status = await window.electronAPI.startNativeAudio()
+    if (startId !== startIdRef.current) return
+    setNativeStatus(status)
+    if (!status.system && !status.mic) {
+      const reasons = Object.values(status.errors).filter(Boolean).join('; ')
+      throw new Error(reasons ? `${s.err_no_audio_sources} (${reasons})` : s.err_no_audio_sources)
+    }
+    setIsRecording(true)
+  }, [processAudio, s.err_no_audio_sources])
 
   const start = useCallback(async () => {
     setError(null)
     audioDebugStatsRef.current = { ...EMPTY_AUDIO_DEBUG_STATS }
+    const startId = ++startIdRef.current
+    releaseNative()
+    chunkersRef.current = {}
+    smoothedLevelRef.current = {}
 
     try {
+      if (await window.electronAPI.nativeAudioAvailable()) {
+        if (startId === startIdRef.current) await startNative(startId)
+        return
+      }
+
       const audioContext = new window.AudioContext({
         sampleRate: TARGET_SAMPLE_RATE,
       })
@@ -163,7 +164,7 @@ export function useAudioCapture(onChunk: (chunk: Float32Array) => void) {
       silentGain.connect(audioContext.destination)
 
       processor.onaudioprocess = (event: AudioProcessingEvent) => {
-        processAudio(event.inputBuffer.getChannelData(0))
+        processAudio(event.inputBuffer.getChannelData(0), 'mixed')
       }
 
       // --- System audio (speaker output) ---
@@ -232,15 +233,20 @@ export function useAudioCapture(onChunk: (chunk: Float32Array) => void) {
       setIsRecording(true)
       window.electronAPI.log('info', 'Recording started')
     } catch (err: any) {
+      releaseNative()
       const message = err.message || s.err_audio_capture_start
       window.electronAPI.log('error', 'Audio capture failed', message)
       setError(message)
       throw err
     }
-  }, [processAudio, micMuted, speakerMuted, s.err_audio_capture_start, s.err_no_audio_sources])
+  }, [processAudio, startNative, releaseNative, micMuted, speakerMuted, s.err_audio_capture_start, s.err_no_audio_sources])
 
   const stop = useCallback(() => {
     flushAudioDebugStats('stop')
+    startIdRef.current++
+    releaseNative()
+    setNativeStatus(null)
+    for (const chunker of Object.values(chunkersRef.current)) chunker.flush()
     if (systemStreamRef.current) {
       systemStreamRef.current.getTracks().forEach(t => t.stop())
       systemStreamRef.current = null
@@ -257,10 +263,11 @@ export function useAudioCapture(onChunk: (chunk: Float32Array) => void) {
       audioContextRef.current.close()
       audioContextRef.current = null
     }
-    accumulationRef.current = []
+    chunkersRef.current = {}
+    smoothedLevelRef.current = {}
     setAudioLevel(0)
     setIsRecording(false)
-  }, [flushAudioDebugStats])
+  }, [flushAudioDebugStats, releaseNative])
 
   const toggleMicMute = useCallback(() => {
     setMicMuted(prev => {
@@ -287,6 +294,7 @@ export function useAudioCapture(onChunk: (chunk: Float32Array) => void) {
     stop,
     isRecording,
     error,
+    nativeStatus,
     audioLevel,
     micMuted,
     speakerMuted,

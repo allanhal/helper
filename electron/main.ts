@@ -9,6 +9,9 @@ import http from 'http'
 import os from 'os'
 import { IPC_GET_DESKTOP_SOURCE_ID, IPC_TRANSCRIBE, IPC_SAVE_FILE } from './ipc-channels.js'
 import { logger } from './logger.js'
+import { isNativeAudioAvailable, playTestSound, startNativeAudio, stopNativeAudio } from './native-audio.js'
+import { prepareWhisperServer, stopWhisperServer, transcribeWithServer } from './whisper-server.js'
+import type { Language } from './whisper-result.js'
 
 // Validate model name: alphanumeric plus common Ollama separators such as
 // dots, colons, dashes, underscores, and slashes for namespaced models.
@@ -220,6 +223,14 @@ function resolveWhisperCliPath(): string {
   return ''
 }
 
+// Ships next to whisper-cli on macOS; empty when unavailable (Windows uses whisper-cli).
+function resolveWhisperServerPath(): string {
+  if (process.platform === 'win32') return ''
+  const cli = resolveWhisperCliPath()
+  const server = cli && path.join(path.dirname(cli), 'whisper-server')
+  return server && fs.existsSync(server) ? server : ''
+}
+
 // Run whisper-cli directly with an absolute --model path so models can live outside
 // the app bundle (required for packaged/signed macOS apps where the bundle is read-only).
 function runWhisperCli(args: {
@@ -408,6 +419,12 @@ function createWindow() {
   mainWindow.on('closed', () => {
     mainWindow = null
     stopStatsInterval()
+    stopNativeAudio()
+  })
+
+  // A reloaded page has lost its recording state, so don't keep capturing for it.
+  mainWindow.webContents.on('did-start-navigation', (details) => {
+    if (details.isMainFrame && !details.isSameDocument) stopNativeAudio()
   })
 
   mainWindow.webContents.on('did-finish-load', () => {
@@ -674,8 +691,9 @@ app.whenReady().then(async () => {
   createWindow()
 
   // Request mic permission AFTER window exists so the dialog appears on top
-  // askForMediaAccess is macOS-only; Windows/Linux grant via OS-level prompts
-  if (process.platform === 'darwin') {
+  // askForMediaAccess is macOS-only; Windows/Linux grant via OS-level prompts.
+  // With native audio, the setup screen asks instead, when the user is ready for it.
+  if (process.platform === 'darwin' && !isNativeAudioAvailable()) {
     try {
       const granted = await systemPreferences.askForMediaAccess('microphone')
       logger.info('Microphone permission', { granted })
@@ -693,6 +711,8 @@ app.on('window-all-closed', () => {
 })
 
 app.on('before-quit', () => {
+  stopNativeAudio()
+  stopWhisperServer()
   if (ollamaProcess)     { ollamaProcess.kill();     ollamaProcess     = null }
   if (ollamaFastProcess) { ollamaFastProcess.kill(); ollamaFastProcess = null }
 })
@@ -723,6 +743,27 @@ ipcMain.handle('open-screen-recording-settings', () => {
     shell.openExternal('ms-settings:privacy-broadfilesystemaccess')
   }
 })
+
+const PRIVACY_PANES: Record<string, string> = {
+  mic: 'Privacy_Microphone',
+  system: 'Privacy_AudioCapture',
+}
+
+ipcMain.handle('open-audio-settings', (_e, source: string) => {
+  const pane = PRIVACY_PANES[source]
+  if (process.platform === 'darwin' && pane) {
+    shell.openExternal(`x-apple.systempreferences:com.apple.preference.security?${pane}`)
+  }
+})
+
+// ---------------------------------------------------------------------------
+// IPC: Native audio (macOS 14.2+)
+// ---------------------------------------------------------------------------
+
+ipcMain.handle('native-audio:available', () => isNativeAudioAvailable())
+ipcMain.handle('native-audio:start', (e) => startNativeAudio(e.sender))
+ipcMain.handle('native-audio:stop', () => stopNativeAudio())
+ipcMain.handle('native-audio:test-sound', () => playTestSound())
 
 ipcMain.handle('get-system-stats', () => getSystemStats())
 
@@ -863,7 +904,7 @@ ipcMain.handle('get-permission-status', () => {
 // WAV writer & transcript cleaner
 // ---------------------------------------------------------------------------
 
-function writeWav(filePath: string, samples: Float32Array, sampleRate: number) {
+function encodeWav(samples: Float32Array, sampleRate: number): Buffer<ArrayBuffer> {
   const buffer = Buffer.alloc(44 + samples.length * 2)
   buffer.write('RIFF', 0); buffer.writeUInt32LE(36 + samples.length * 2, 4)
   buffer.write('WAVE', 8); buffer.write('fmt ', 12); buffer.writeUInt32LE(16, 16)
@@ -875,7 +916,7 @@ function writeWav(filePath: string, samples: Float32Array, sampleRate: number) {
     const s = Math.max(-1, Math.min(1, samples[i]))
     buffer.writeInt16LE(s < 0 ? s * 0x8000 : s * 0x7fff, 44 + i * 2)
   }
-  fs.writeFileSync(filePath, buffer)
+  return buffer
 }
 
 function cleanTranscript(raw: string): string {
@@ -924,6 +965,16 @@ function resolveWhisperLanguage(): string {
 // IPC: Transcribe — parallel across all selected models, then merge
 // ---------------------------------------------------------------------------
 
+let spokenLanguage: Language | null = null
+
+// Loads the model ahead of the first phrase
+ipcMain.handle('prepare-transcriber', () => {
+  spokenLanguage = null
+  const exe = resolveWhisperServerPath()
+  const name = loadConfig().selectedModels.find(n => fs.existsSync(modelFile(n)))
+  if (exe && name) prepareWhisperServer(exe, modelFile(name)).catch(err => logger.warn('Loading Whisper failed', err))
+})
+
 ipcMain.handle(IPC_TRANSCRIBE, async (_e, samples: Float32Array) => {
   const cfg = loadConfig()
   const now = Date.now()
@@ -943,6 +994,23 @@ ipcMain.handle(IPC_TRANSCRIBE, async (_e, samples: Float32Array) => {
     return []
   }
 
+  const serverExe = resolveWhisperServerPath()
+  if (serverExe && activeModels.length === 1) {
+    const [name] = activeModels
+    try {
+      const wav = encodeWav(samples, TARGET_SAMPLE_RATE)
+      const result = await transcribeWithServer(serverExe, modelFile(name), wav, spokenLanguage)
+      spokenLanguage = result.language
+      logger.info('Transcribed', {
+        seconds: +(samples.length / TARGET_SAMPLE_RATE).toFixed(1), ms: Date.now() - now,
+        language: result.language, chars: result.text.length,
+      })
+      return result.text ? [{ model: name, text: result.text, language: result.language ?? undefined }] : []
+    } catch (err) {
+      logger.warn('whisper-server failed, falling back to whisper-cli', err)
+    }
+  }
+
   // Write one WAV per model so concurrent reads don't conflict
   const tmpFiles = activeModels.map(name => ({
     name,
@@ -950,7 +1018,7 @@ ipcMain.handle(IPC_TRANSCRIBE, async (_e, samples: Float32Array) => {
   }))
 
   for (const { tmpPath } of tmpFiles) {
-    writeWav(tmpPath, samples, TARGET_SAMPLE_RATE)
+    fs.writeFileSync(tmpPath, encodeWav(samples, TARGET_SAMPLE_RATE))
   }
 
   // Use confirmed detected language to lock Whisper — prevents cross-language hallucinations

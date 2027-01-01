@@ -6,6 +6,7 @@ node_modules/
 dist/
 dist-ssr/
 dist-electron/
+native/audio-helper/build/
 
 # Electron-builder releases (DMGs, ZIPs, etc.)
 release/

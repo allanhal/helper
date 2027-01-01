@@ -25,14 +25,14 @@ A macOS desktop app that captures microphone + system audio, transcribes locally
 
 Download the latest DMG from [Releases](https://github.com/allanhal/helper/releases) or from [meetinghelper.vercel.app](https://meetinghelper.vercel.app).
 
-On first run, the app downloads the `base.en` Whisper model (~142MB) automatically.
+On first run, the app downloads the `large-v3-turbo` Whisper model (~1.6GB) automatically.
 
 ### macOS Permissions
 
 Two system permissions are required:
 
 1. **Microphone** — System Settings > Privacy & Security > Microphone
-2. **Screen Recording** — System Settings > Privacy & Security > Screen Recording (required by macOS for `desktopCapturer`, even for audio-only capture)
+2. **System Audio Recording** — System Settings > Privacy & Security > Screen & System Audio Recording > System Audio Recording Only (on macOS older than 14.2, Screen Recording instead)
 
 The app prompts on first use.
 

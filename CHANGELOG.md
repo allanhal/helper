@@ -6,6 +6,27 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [1.1.0] - 2027-01-01
+
+### Added
+
+- Native macOS audio capture (macOS 14.2+): records system audio and the built-in microphone with no audio driver and no Screen Recording permission
+- Transcript lines labelled "You" and "Others"
+- Audio setup screen that requests permissions and checks that both sources are heard
+
+### Changed
+
+- Whisper stays loaded while the app is open, so phrases appear sooner
+- Audio is cut at natural pauses instead of every 3 seconds
+- Language detection is limited to Portuguese and English on macOS
+
+### Fixed
+
+- Packaged macOS builds recorded silence instead of system audio
+- Queued phrases could be attributed to the wrong source
+- The last phrase was lost when stopping
+- macOS permissions no longer reset after each update, when signed with the same certificate
+
 ## [1.0.17] - 2026-04-16
 
 ### Added

@@ -5,11 +5,28 @@ contextBridge.exposeInMainWorld('electronAPI', {
   platform: process.platform,
   // Audio
   getDesktopSourceId: () => ipcRenderer.invoke('get-desktop-source-id'),
+  prepareTranscriber: () => ipcRenderer.invoke('prepare-transcriber'),
   transcribe: (samples) => ipcRenderer.invoke('transcribe', samples),
   mergeTranscripts: (results) => ipcRenderer.invoke('merge-transcripts', results),
   saveFile: (content) => ipcRenderer.invoke('save-file', content),
   openScreenRecordingSettings: () => ipcRenderer.invoke('open-screen-recording-settings'),
   getPermissionStatus: () => ipcRenderer.invoke('get-permission-status'),
+  // Native audio (macOS 14.2+)
+  nativeAudioAvailable: () => ipcRenderer.invoke('native-audio:available'),
+  startNativeAudio: () => ipcRenderer.invoke('native-audio:start'),
+  stopNativeAudio: () => ipcRenderer.invoke('native-audio:stop'),
+  playTestSound: () => ipcRenderer.invoke('native-audio:test-sound'),
+  openAudioSettings: (source) => ipcRenderer.invoke('open-audio-settings', source),
+  onNativeAudioFrame: (cb) => {
+    const handler = (_e, frame) => cb(frame)
+    ipcRenderer.on('native-audio-frame', handler)
+    return () => ipcRenderer.removeListener('native-audio-frame', handler)
+  },
+  onNativeAudioStatus: (cb) => {
+    const handler = (_e, status) => cb(status)
+    ipcRenderer.on('native-audio-status', handler)
+    return () => ipcRenderer.removeListener('native-audio-status', handler)
+  },
   // Logging
   log: (level, message, data) => ipcRenderer.invoke('log', level, message, data),
   getLogPath: () => ipcRenderer.invoke('get-log-path'),

@@ -1,5 +1,14 @@
 # Helper — Electron Meeting Assistant
 
+## Working Rules
+
+- **Never play loud sounds or test tones.** The maintainer wears headphones. Ask before any test that makes sound; prefer silent tests, recorded files, or audio they are already playing.
+- **Audio first.** Capturing the whole conversation, with correct audio and correct speakers, comes before AI/Q&A features.
+- **No virtual soundcards or audio drivers** (BlackHole, Multi-Output devices, etc.). Use native macOS capture.
+- **Always use the Mac's built-in mic**, in the app and in tests. No mic picker; headsets are for listening only.
+- **Measure audio changes** (gaps, captured duration vs. real time, headset and mic switching). Don't assume they work.
+- **Keep replies short**: few words, and just the next step.
+
 ## Tech Stack
 
 - **Frontend**: React + TypeScript + Tailwind CSS (Vite, `src/`)
@@ -24,6 +33,19 @@ pnpm build            # full build (frontend + electron)
 - Frontend files (`src/`): `pnpm tsc --noEmit`
 
 A PostToolUse hook in `.claude/settings.json` runs this automatically after each edit.
+
+---
+
+## Audio Capture (macOS 14.2+)
+
+- `native/audio-helper/main.swift` captures system audio (Core Audio tap) and the mic as **separate tracks**: mic = "You", system = "Others". `electron/native-audio.ts` runs it.
+- Windows and older macOS use the browser capture path in `useAudioCapture.ts`. Keep it working.
+- Permissions: Microphone and System Audio Recording. Screen Recording and Accessibility are not needed. The Info.plist key must be `NSAudioCaptureUsageDescription`; without it macOS delivers silence and no error.
+- Permissions are tied to the app's signature. `build/sign-mac.cjs` uses the local "Meeting Helper Local Signing" certificate when present, so they survive rebuilds.
+- Run `pnpm build:whisper` once after install (needs cmake): without it the packaged app has no speech engine. `electron/whisper-server.ts` keeps Whisper loaded; `whisper-cli` is the fallback.
+- Publish the DMG from a Mac that has the certificate (`gh release create vX.Y.Z <dmg>`). CI then adds the Windows build and keeps that DMG.
+- In `pnpm dev`, macOS assigns permissions to the terminal, so test capture with a packaged app: `pnpm build && pnpm exec electron-builder --mac dir --publish never`.
+- Opening a Bluetooth headset's mic switches it to call mode, which can stall system capture. The helper detects this and rebuilds that track only.
 
 ---
 

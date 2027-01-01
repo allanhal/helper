@@ -6,6 +6,20 @@ declare global {
     language?: string
   }
 
+  type AudioSource = 'system' | 'mic'
+
+  interface NativeAudioStatus {
+    system: boolean
+    mic: boolean
+    errors: Partial<Record<AudioSource, string>>
+  }
+
+  interface NativeAudioFrame {
+    source: AudioSource
+    /** 16 kHz mono Int16 LE */
+    pcm: Uint8Array
+  }
+
   interface ModelInfo {
     name: string
     label: string
@@ -107,11 +121,20 @@ declare global {
     platform: string
     // Audio
     getDesktopSourceId: () => Promise<string | null>
+    prepareTranscriber: () => Promise<void>
     transcribe: (samples: Float32Array) => Promise<TranscribeResult[]>
     mergeTranscripts: (results: TranscribeResult[]) => Promise<{ ok: boolean; reason?: string }>
     saveFile: (content: string) => Promise<boolean>
     openScreenRecordingSettings: () => Promise<void>
     getPermissionStatus: () => Promise<{ mic: string; screen: string }>
+    // Native audio (macOS 14.2+)
+    nativeAudioAvailable: () => Promise<boolean>
+    startNativeAudio: () => Promise<NativeAudioStatus>
+    stopNativeAudio: () => Promise<void>
+    playTestSound: () => Promise<void>
+    openAudioSettings: (source: AudioSource) => Promise<void>
+    onNativeAudioFrame: (cb: (frame: NativeAudioFrame) => void) => () => void
+    onNativeAudioStatus: (cb: (status: NativeAudioStatus) => void) => () => void
     // Logging
     log: (level: 'info' | 'warn' | 'error', message: string, data?: unknown) => Promise<void>
     getLogPath: () => Promise<string>
