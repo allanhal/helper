@@ -4,6 +4,7 @@ directories:
   output: release
   buildResources: build
 afterPack: build/afterPack.cjs
+afterAllArtifactBuild: build/verify-dmg.cjs
 publish:
   provider: github
   owner: allanhal

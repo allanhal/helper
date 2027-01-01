@@ -17,8 +17,9 @@ function hasLocalCert() {
 
 module.exports = async function sign(options) {
   const builderLib = require.resolve('app-builder-lib', { paths: [require.resolve('electron-builder')] })
-  const { sign: osxSign } = require(require.resolve('@electron/osx-sign', { paths: [builderLib] }))
+  // Not `sign`: that one returns before finishing, so the DMG could get an unsigned app
+  const { signApp } = require(require.resolve('@electron/osx-sign', { paths: [builderLib] }))
   const identity = options.identity || (hasLocalCert() ? LOCAL_CERT : '-')
   console.log(`[sign-mac] signing with ${identity === '-' ? 'an ad-hoc signature' : identity}`)
-  await osxSign({ ...options, identity, identityValidation: false })
+  await signApp({ ...options, identity, identityValidation: false })
 }

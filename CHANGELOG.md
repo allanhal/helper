@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [1.1.2] - 2027-01-01
+
+### Fixed
+
+- The 1.1.1 download was reported as damaged by macOS: its app was packaged before signing finished
+
 ## [1.1.1] - 2027-01-01
 
 ### Fixed
