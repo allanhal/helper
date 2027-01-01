@@ -1,6 +1,7 @@
 import { spawn, type ChildProcess } from 'child_process'
 import { randomUUID } from 'crypto'
 import net from 'net'
+import { recordEvent } from './diagnostics.js'
 import { logger } from './logger.js'
 import { detectedLanguage, parseResult, pickLanguage, type Language } from './whisper-result.js'
 
@@ -57,6 +58,7 @@ async function launch(exe: string, modelPath: string): Promise<Server> {
     if (running === child) {
       running = null
       server = null
+      recordEvent('engine-ended', reason, 'error')
       logger.warn('whisper-server ended', { reason: String(reason), lastOutput })
     }
   }
@@ -69,6 +71,7 @@ async function launch(exe: string, modelPath: string): Promise<Server> {
     try {
       // It only starts listening once the model is loaded
       await fetch(base, { signal: AbortSignal.timeout(1000) })
+      recordEvent('engine-ready', `${Date.now() - started} ms`)
       logger.info('whisper-server ready', { ms: Date.now() - started })
       return { child, url: `${base}${secret}/inference`, modelPath }
     } catch {

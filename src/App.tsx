@@ -13,6 +13,7 @@ import { UnderstandingPanel } from './components/UnderstandingPanel'
 import { HistoryPanel } from './components/HistoryPanel'
 import { OllamaManager } from './components/OllamaManager'
 import { FirstRunDownload } from './components/FirstRunDownload'
+import { ReportPanel } from './components/ReportPanel'
 import { AudioSetup } from './components/AudioSetup'
 import { useI18n } from './i18n'
 import './index.css'
@@ -110,6 +111,10 @@ function MainApp({ nativeAudio, onAudioTest }: MainAppProps) {
   const [transcripts, setTranscripts] = useState<Record<string, string>>({})
   const [mergeError, setMergeError] = useState<string | null>(null)
   const [detectedLanguage, setDetectedLanguage] = useState<string | null>(null)
+  const [showReport, setShowReport] = useState(false)
+  const [autoReport, setAutoReport] = useStorage<boolean>('helper-auto-report', true)
+  const reportRef = useRef<HTMLDivElement | null>(null)
+  const reportDueRef = useRef(false)
   const [showHistory, setShowHistory] = useState(false)
   const [showModelPicker, setShowModelPicker] = useState(false)
   const [showOllamaPicker, setShowOllamaPicker] = useState(false)
@@ -157,7 +162,7 @@ function MainApp({ nativeAudio, onAudioTest }: MainAppProps) {
     })
   }, [setFontSize])
 
-  const { enqueueChunk, cancelTranscription, isTranscribing, error: transcriptionError } = useTranscription()
+  const { enqueueChunk, cancelTranscription, updateDrafts, drafts, isTranscribing, error: transcriptionError } = useTranscription()
 
   const handleNewChunk = useCallback((chunk: Float32Array, source?: AudioSource) => {
     const label = source ? `${source === 'mic' ? s.label_you : s.label_others}: ` : ''
@@ -187,9 +192,38 @@ function MainApp({ nativeAudio, onAudioTest }: MainAppProps) {
   }, [])
 
   const {
-    start, stop, isRecording, error: captureError,
+    start, stop, peekPhrases, isRecording, error: captureError,
     nativeStatus, audioLevel, micMuted, speakerMuted, toggleMicMute, toggleSpeakerMute,
   } = useAudioCapture(handleNewChunk)
+
+  useEffect(() => {
+    if (!isRecording) return
+    const timer = setInterval(() => { void updateDrafts(peekPhrases()) }, 50)
+    return () => clearInterval(timer)
+  }, [isRecording, updateDrafts, peekPhrases])
+
+  // Once a recording is over and its last phrases are done, unless the user turned it off
+  useEffect(() => {
+    if (isRecording) {
+      reportDueRef.current = true
+      return
+    }
+    if (!reportDueRef.current || isTranscribing) return
+    const timer = setTimeout(() => {
+      reportDueRef.current = false
+      if (autoReport) window.electronAPI.sendReport().catch(console.error)
+    }, 1000)
+    return () => clearTimeout(timer)
+  }, [isRecording, isTranscribing, autoReport])
+
+  useEffect(() => {
+    if (!showReport) return
+    const close = (event: MouseEvent) => {
+      if (!reportRef.current?.contains(event.target as Node | null)) setShowReport(false)
+    }
+    document.addEventListener('click', close, { capture: true })
+    return () => document.removeEventListener('click', close, { capture: true })
+  }, [showReport])
 
   // Pause/resume LLM threads based on recording state
   useEffect(() => {
@@ -371,6 +405,18 @@ function MainApp({ nativeAudio, onAudioTest }: MainAppProps) {
             )}
           </div>
 
+          <div className="relative" ref={reportRef}>
+            <button
+              onClick={() => setShowReport((v) => !v)}
+              aria-expanded={showReport}
+              className="text-xs transition-opacity hover:opacity-70"
+              style={{ color: 'var(--text-secondary)' }}
+            >
+              {s.btn_report}
+            </button>
+            {showReport && <ReportPanel auto={autoReport} onAutoChange={setAutoReport} />}
+          </div>
+
           {systemStats && (
             <span className="text-xs" style={{ color: 'var(--text-tertiary)' }}>
               {s.label_gb_free(String(Math.round(systemStats.freeMb / 1024 * 10) / 10))}
@@ -408,6 +454,7 @@ function MainApp({ nativeAudio, onAudioTest }: MainAppProps) {
         />
         <TranscriptColumns
           transcripts={transcripts}
+          drafts={Object.values(drafts)}
           selectedModels={selectedModels}
           onMerge={handleMerge}
           onChangeTranscripts={setTranscripts}

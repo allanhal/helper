@@ -6,7 +6,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
   // Audio
   getDesktopSourceId: () => ipcRenderer.invoke('get-desktop-source-id'),
   prepareTranscriber: () => ipcRenderer.invoke('prepare-transcriber'),
-  transcribe: (samples, source) => ipcRenderer.invoke('transcribe', samples, source),
+  transcribeDraft: (samples, source) => ipcRenderer.invoke('transcribe-draft', samples, source),
+  transcribe: (samples, source, waitedMs) => ipcRenderer.invoke('transcribe', samples, source, waitedMs),
   mergeTranscripts: (results) => ipcRenderer.invoke('merge-transcripts', results),
   saveFile: (content) => ipcRenderer.invoke('save-file', content),
   openScreenRecordingSettings: () => ipcRenderer.invoke('open-screen-recording-settings'),
@@ -27,6 +28,9 @@ contextBridge.exposeInMainWorld('electronAPI', {
     ipcRenderer.on('native-audio-status', handler)
     return () => ipcRenderer.removeListener('native-audio-status', handler)
   },
+  // Diagnostics reports
+  previewReport: () => ipcRenderer.invoke('report:preview'),
+  sendReport: () => ipcRenderer.invoke('report:send'),
   // Logging
   log: (level, message, data) => ipcRenderer.invoke('log', level, message, data),
   getLogPath: () => ipcRenderer.invoke('get-log-path'),

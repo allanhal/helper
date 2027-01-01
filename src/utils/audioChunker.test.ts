@@ -51,6 +51,19 @@ describe('createAudioChunker', () => {
     expect(run([tone(10, 0.002)]).chunks).toHaveLength(0)
   })
 
+  it('shows the phrase in progress without consuming it', () => {
+    const { chunks, chunker } = run([tone(1, 0), tone(0.2, 0.1)])
+    expect(chunker.peek()).toBeNull()
+    chunker.push(tone(1, 0.1))
+    const phrase = chunker.peek()!
+    expect(phrase.read().length).toBe(Math.max(phrase.samples, 1.1 * TARGET_SAMPLE_RATE))
+    chunker.push(tone(1, 0))
+    expect(chunker.peek()).toBeNull()
+    expect(chunks).toHaveLength(1)
+    chunker.push(tone(1, 0.1))
+    expect(chunker.peek()!.id).not.toBe(phrase.id)
+  })
+
   it('flushes the phrase in progress once', () => {
     const onChunk = vi.fn()
     const chunker = createAudioChunker(onChunk)

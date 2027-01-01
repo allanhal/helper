@@ -3,6 +3,7 @@ import { spawn, type ChildProcess } from 'child_process'
 import fs from 'fs'
 import path from 'path'
 import { fileURLToPath } from 'url'
+import { recordEvent } from './diagnostics.js'
 import { logger } from './logger.js'
 
 // Runs native/audio-helper, which captures system audio and the built-in mic without any audio driver.
@@ -63,9 +64,14 @@ function handleAudio(session: Session, source: Source, pcm: Buffer) {
 }
 
 function handleEvent(session: Session, raw: string) {
-  let e: { event?: string; source?: Source; message?: string }
+  let e: { event?: string; source?: Source; message?: string; sampleRate?: number; status?: number }
   try { e = JSON.parse(raw) } catch { return }
   logger.info('Audio helper', e)
+  recordEvent(
+    `audio-${e.event}`,
+    [e.source, e.message, e.sampleRate, e.status].filter(v => v !== undefined).join(' ') || undefined,
+    e.event === 'error' ? 'error' : 'info',
+  )
   const { status } = session
   if (e.event === 'system-started' || e.event === 'mic-started') {
     const source: Source = e.event === 'mic-started' ? 'mic' : 'system'
@@ -125,6 +131,7 @@ export function startNativeAudio(target: WebContents, stallRestarts = 0): Promis
       clearInterval(session.watchdog)
       if (session === current) {
         logger.error('Audio helper ended', reason)
+        recordEvent('audio-helper-ended', reason, 'error')
         session.status.system = false
         session.status.mic = false
         session.status.errors.system ??= reason
@@ -152,6 +159,7 @@ function checkStall(session: Session) {
     emit(session, 'native-audio-status', session.status)
     return
   }
+  recordEvent('audio-stalled', stalled, 'error')
   logger.warn('Audio stalled, restarting helper', { stalled, attempt: session.stallRestarts + 1 })
   void startNativeAudio(session.target, session.stallRestarts + 1)
 }

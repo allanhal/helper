@@ -122,7 +122,9 @@ declare global {
     // Audio
     getDesktopSourceId: () => Promise<string | null>
     prepareTranscriber: () => Promise<void>
-    transcribe: (samples: Float32Array, source?: AudioSource) => Promise<TranscribeResult[]>
+    /** Text so far of a phrase still being spoken; empty when unavailable */
+    transcribeDraft: (samples: Float32Array, source?: AudioSource) => Promise<string>
+    transcribe: (samples: Float32Array, source?: AudioSource, waitedMs?: number) => Promise<TranscribeResult[]>
     mergeTranscripts: (results: TranscribeResult[]) => Promise<{ ok: boolean; reason?: string }>
     saveFile: (content: string) => Promise<boolean>
     openScreenRecordingSettings: () => Promise<void>
@@ -135,6 +137,9 @@ declare global {
     openAudioSettings: (source: AudioSource) => Promise<void>
     onNativeAudioFrame: (cb: (frame: NativeAudioFrame) => void) => () => void
     onNativeAudioStatus: (cb: (status: NativeAudioStatus) => void) => () => void
+    // Diagnostics reports
+    previewReport: () => Promise<unknown>
+    sendReport: () => Promise<{ ok: true; id: string } | { ok: false; reason: string }>
     // Logging
     log: (level: 'info' | 'warn' | 'error', message: string, data?: unknown) => Promise<void>
     getLogPath: () => Promise<string>

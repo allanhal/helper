@@ -12,6 +12,8 @@ import { logger } from './logger.js'
 import { isNativeAudioAvailable, playTestSound, startNativeAudio, stopNativeAudio } from './native-audio.js'
 import { prepareWhisperServer, stopWhisperServer, transcribeWithServer } from './whisper-server.js'
 import type { Language } from './whisper-result.js'
+import { samplePerformance } from './performance-samples.js'
+import { buildReport, recordDraft, recordEvent, recordPhrase, sendReport } from './diagnostics.js'
 
 // Validate model name: alphanumeric plus common Ollama separators such as
 // dots, colons, dashes, underscores, and slashes for namespaced models.
@@ -730,6 +732,9 @@ ipcMain.handle('log', (_e, level: string, message: string, data?: unknown) => {
   else logger.info(`[renderer] ${safeMsg}`, data)
 })
 
+ipcMain.handle('report:preview', () => buildReport())
+ipcMain.handle('report:send', () => sendReport())
+
 ipcMain.handle('get-log-path', () => logger.getLogPath())
 
 // ---------------------------------------------------------------------------
@@ -976,8 +981,33 @@ ipcMain.handle('prepare-transcriber', () => {
   if (exe && name) prepareWhisperServer(exe, modelFile(name)).catch(err => logger.warn('Loading Whisper failed', err))
 })
 
-ipcMain.handle(IPC_TRANSCRIBE, async (_e, samples: Float32Array, source: unknown) => {
+// Only the loaded engine is fast enough for this; without it, text appears when a phrase ends.
+ipcMain.handle('transcribe-draft', async (_e, samples: Float32Array, source: unknown) => {
+  samplePerformance()
+  const exe = resolveWhisperServerPath()
+  const available = loadConfig().selectedModels.filter(n => fs.existsSync(modelFile(n)))
+  if (!exe || available.length !== 1) return ''
+  const started = Date.now()
+  try {
+    const wav = encodeWav(samples, TARGET_SAMPLE_RATE)
+    const speaker = typeof source === 'string' ? source : ''
+    const { text } = await transcribeWithServer(exe, modelFile(available[0]), wav, spokenLanguage.get(speaker) ?? null)
+    recordDraft(Date.now() - started)
+    return text
+  } catch (err) {
+    logger.warn('Draft failed', err)
+    return ''
+  }
+})
+
+ipcMain.handle(IPC_TRANSCRIBE, async (_e, samples: Float32Array, source: unknown, waited: unknown) => {
   const speaker = typeof source === 'string' ? source : ''
+  samplePerformance()
+  const phrase = {
+    source: speaker || 'mixed',
+    seconds: +(samples.length / TARGET_SAMPLE_RATE).toFixed(1),
+    waitedMs: typeof waited === 'number' ? Math.round(waited) : 0,
+  }
   const cfg = loadConfig()
   const now = Date.now()
 
@@ -1007,9 +1037,13 @@ ipcMain.handle(IPC_TRANSCRIBE, async (_e, samples: Float32Array, source: unknown
         seconds: +(samples.length / TARGET_SAMPLE_RATE).toFixed(1), ms: Date.now() - now,
         language: result.language, chars: result.text.length,
       })
+      recordPhrase({
+        ...phrase, ms: Date.now() - now, engine: 'server', language: result.language, empty: !result.text,
+      })
       return result.text ? [{ model: name, text: result.text, language: result.language ?? undefined }] : []
     } catch (err) {
       logger.warn('whisper-server failed, falling back to whisper-cli', err)
+      recordEvent('engine-fallback', err, 'error')
     }
   }
 
@@ -1066,11 +1100,16 @@ ipcMain.handle(IPC_TRANSCRIBE, async (_e, samples: Float32Array, source: unknown
       successful.push(r.value)
     } else if (r.status === 'rejected') {
       logger.error('Transcription error from model', r.reason)
+      recordEvent('transcription-failed', r.reason, 'error')
     }
   }
 
   logger.info('Parallel transcription results', successful.map(r => ({ model: r.name, chars: r.text.length })))
 
+  recordPhrase({
+    ...phrase, ms: Date.now() - now, engine: 'cli',
+    language: successful[0]?.language ?? null, empty: successful.length === 0,
+  })
   if (successful.length === 0) return []
 
   const output = successful.map(r => ({ model: r.name, text: r.text, language: r.language }))

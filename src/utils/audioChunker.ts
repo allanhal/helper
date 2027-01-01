@@ -7,6 +7,9 @@ const LONG_PHRASE_FRAMES = 200 // 4 s
 const LONG_END_SILENCE_FRAMES = 13
 const TAIL_FRAMES = 10
 const MIN_VOICED_FRAMES = 8 // shorter sounds are clicks, not words
+// Shorter starts of a phrase make Whisper guess
+const DRAFT_MIN_FRAMES = 40
+const DRAFT_MIN_VOICED_FRAMES = 20
 const MAX_FRAMES = 400 // 8 s
 const CUT_WINDOW_FRAMES = 125 // without a pause, cut at the quietest moment of the last 2.5 s
 const MIN_SAMPLES = TARGET_SAMPLE_RATE * 1.1 // Whisper ignores clips under 1 s
@@ -43,6 +46,20 @@ interface Frame {
   voiced: boolean
 }
 
+/** The phrase being spoken right now. */
+export interface OpenPhrase {
+  /** Changes with every new phrase on the track */
+  id: number
+  samples: number
+  read: () => Float32Array
+}
+
+const toSamples = (phrase: Frame[]) => {
+  const chunk = new Float32Array(Math.max(phrase.length * FRAME, MIN_SAMPLES))
+  phrase.forEach((f, i) => chunk.set(f.samples, i * FRAME))
+  return chunk
+}
+
 /** Filters one audio track and cuts it into phrases at natural pauses, dropping silence. */
 export function createAudioChunker(
   onChunk: (chunk: Float32Array) => void,
@@ -56,15 +73,15 @@ export function createAudioChunker(
   let speaking = false
   let frames: Frame[] = [] // the pre-roll until speech starts, then the phrase
   let silentRun = 0
+  let phraseId = 0
 
   const emit = (phrase: Frame[]) => {
+    phraseId++
     if (phrase.filter((f) => f.voiced).length < MIN_VOICED_FRAMES) {
       onDiscard?.()
       return
     }
-    const chunk = new Float32Array(Math.max(phrase.length * FRAME, MIN_SAMPLES))
-    phrase.forEach((f, i) => chunk.set(f.samples, i * FRAME))
-    onChunk(chunk)
+    onChunk(toSamples(phrase))
   }
 
   const handleFrame = (samples: Float32Array) => {
@@ -116,6 +133,14 @@ export function createAudioChunker(
         }
       }
       return input.length > 0 ? Math.sqrt(sum / input.length) : 0
+    },
+    /** Null unless someone is speaking. Nothing is consumed: the phrase is still emitted later. */
+    peek(): OpenPhrase | null {
+      if (!speaking || frames.length < DRAFT_MIN_FRAMES) return null
+      if (frames.filter((f) => f.voiced).length < DRAFT_MIN_VOICED_FRAMES) return null
+      const phrase = frames
+      const length = phrase.length
+      return { id: phraseId, samples: length * FRAME, read: () => toSamples(phrase.slice(0, length)) }
     },
     /** Emits the phrase in progress, so stopping mid-sentence keeps the last words. */
     flush() {

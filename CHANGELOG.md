@@ -6,6 +6,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [1.2.0] - 2027-01-01
+
+### Added
+
+- Live text on macOS: words appear while people are still speaking
+- Speed, error and hardware reports, sent after each recording. Includes app logs with any text removed. Never audio or transcript text. Turn off under Report
+
+### Fixed
+
+- The installed Mac app drew its window on the CPU instead of the GPU, because packaging removed the graphics libraries
+
 ## [1.1.2] - 2027-01-01
 
 ### Fixed

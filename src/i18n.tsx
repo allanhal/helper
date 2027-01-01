@@ -14,9 +14,20 @@ const en = {
   tip_unmute_speaker: 'Unmute speaker',
   tip_mute_speaker: 'Mute speaker',
 
+  // ── Diagnostics report ─────────────────────────────────
+  btn_report: 'Report',
+  report_title: 'Send a report',
+  report_intro: 'Speed, errors and Mac details only. Never audio or transcript text.',
+  report_preview: 'See what is sent',
+  report_auto: 'Send after each recording',
+  report_send: 'Send report',
+  report_sending: 'Sending\u2026',
+  report_sent: (id: string) => `Sent. Code: ${id}`,
+  report_failed: (reason: string) => `Not sent: ${reason}`,
+
   // ── Audio setup ───────────────────────────
   setup_title: 'Set up audio',
-  setup_intro: 'Meeting Helper needs to hear your microphone and your Mac. macOS will ask for both. Nothing leaves this Mac.',
+  setup_intro: 'Meeting Helper needs to hear your microphone and your Mac. macOS will ask for both. Audio and text never leave this Mac. Speed, error and hardware reports are sent after each recording; you can turn this off under Report.',
   setup_mic: 'Microphone',
   setup_system: 'Mac audio',
   setup_test: 'Allow and test',
@@ -250,9 +261,20 @@ const pt: Strings = {
   tip_unmute_speaker: 'Ativar alto-falante',
   tip_mute_speaker: 'Silenciar alto-falante',
 
+  // ── Diagnostics report ─────────────────────────────────
+  btn_report: 'Relatório',
+  report_title: 'Enviar relatório',
+  report_intro: 'Só velocidade, erros e dados do Mac. Nunca áudio nem texto da transcrição.',
+  report_preview: 'Ver o que é enviado',
+  report_auto: 'Enviar após cada gravação',
+  report_send: 'Enviar relatório',
+  report_sending: 'Enviando\u2026',
+  report_sent: (id: string) => `Enviado. Código: ${id}`,
+  report_failed: (reason: string) => `Não enviado: ${reason}`,
+
   // ── Audio setup ───────────────────────────
   setup_title: 'Configurar áudio',
-  setup_intro: 'O Meeting Helper precisa ouvir seu microfone e o seu Mac. O macOS vai pedir as duas permissões. Nada sai deste Mac.',
+  setup_intro: 'O Meeting Helper precisa ouvir seu microfone e o seu Mac. O macOS vai pedir as duas permissões. Áudio e texto nunca saem deste Mac. Relatórios de velocidade, erros e hardware são enviados após cada gravação; você pode desligar em Relatório.',
   setup_mic: 'Microfone',
   setup_system: 'Áudio do Mac',
   setup_test: 'Permitir e testar',

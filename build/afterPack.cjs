@@ -5,9 +5,8 @@
  * step repairs the CodeResources map automatically.
  *
  * Deletions (all guarded):
- *   - libvk_swiftshader.dylib, libEGL.dylib, libGLESv2.dylib, vk_swiftshader_icd.json
- *     (ANGLE / SwiftShader — only needed for WebGL software fallback; app has
- *     no <canvas>/WebGL/<video> element usage)
+ *   - libvk_swiftshader.dylib, vk_swiftshader_icd.json (software WebGL fallback)
+ *     Keep libEGL and libGLESv2: without them Chromium draws the whole window on the CPU.
  *   - chrome_100_percent.pak / chrome_200_percent.pak
  *     (Chrome UI images; Electron apps rarely use them; resources.pak stays)
  *
@@ -64,8 +63,6 @@ module.exports = async function afterPack(ctx) {
 
   const toDelete = [
     path.join(libs, 'libvk_swiftshader.dylib'),
-    path.join(libs, 'libEGL.dylib'),
-    path.join(libs, 'libGLESv2.dylib'),
     path.join(libs, 'vk_swiftshader_icd.json'),
     path.join(resources, 'chrome_100_percent.pak'),
     path.join(resources, 'chrome_200_percent.pak'),

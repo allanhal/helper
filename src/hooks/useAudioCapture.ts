@@ -1,6 +1,6 @@
 import { useState, useCallback, useEffect, useRef } from 'react'
 import { useI18n } from '../i18n'
-import { createAudioChunker, pcm16ToFloat32, TARGET_SAMPLE_RATE, type AudioChunker } from '../utils/audioChunker'
+import { createAudioChunker, pcm16ToFloat32, TARGET_SAMPLE_RATE, type AudioChunker, type OpenPhrase } from '../utils/audioChunker'
 
 const AUDIO_DEBUG = import.meta.env.VITE_AUDIO_DEBUG === '1'
 const AUDIO_DEBUG_FLUSH_INTERVAL = 32
@@ -34,6 +34,8 @@ type Track = AudioSource | 'mixed'
  * Captures system audio and the mic. On macOS 14.2+ this uses the native helper, which keeps
  * them as separate tracks; elsewhere it uses browser capture and chunks carry no source.
  */
+export type SpokenPhrase = OpenPhrase & { source?: AudioSource }
+
 export function useAudioCapture(onChunk: (chunk: Float32Array, source?: AudioSource) => void) {
   const { s } = useI18n()
   const [isRecording, setIsRecording] = useState(false)
@@ -269,6 +271,13 @@ export function useAudioCapture(onChunk: (chunk: Float32Array, source?: AudioSou
     setIsRecording(false)
   }, [flushAudioDebugStats, releaseNative])
 
+  /** What is being said right now, per speaker. */
+  const peekPhrases = useCallback((): SpokenPhrase[] =>
+    (Object.entries(chunkersRef.current) as Array<[Track, AudioChunker]>).flatMap(([track, chunker]) => {
+      const phrase = chunker.peek()
+      return phrase ? [{ ...phrase, source: track === 'mixed' ? undefined : track }] : []
+    }), [])
+
   const toggleMicMute = useCallback(() => {
     setMicMuted(prev => {
       const next = !prev
@@ -292,6 +301,7 @@ export function useAudioCapture(onChunk: (chunk: Float32Array, source?: AudioSou
   return {
     start,
     stop,
+    peekPhrases,
     isRecording,
     error,
     nativeStatus,
