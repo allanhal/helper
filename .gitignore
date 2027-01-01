@@ -8,6 +8,7 @@ dist-ssr/
 dist-electron/
 native/audio-helper/build/
 native/live-text/build/
+native/assistant/build/
 native/live-text/.build/
 
 # Electron-builder releases (DMGs, ZIPs, etc.)

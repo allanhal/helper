@@ -7,7 +7,7 @@ const t = {
   en: {
     nav_download: "Download",
     nav_github: "GitHub",
-    hero_badge: "v1.0.30 — FREE",
+    hero_badge: "v1.4.0 — FREE",
     hero_title_1: "Your meetings, understood by AI.",
     hero_title_2: "Locally.",
     hero_sub: "Real-time transcription and AI analysis running entirely on your computer. No cloud. No subscriptions. Your conversations stay yours.",
@@ -32,7 +32,7 @@ const t = {
     step2_desc: "Open Terminal and run:",
     step2_note: "First request after launch takes ~5-15s to load the model into memory (warmup). After that, responses are fast.",
     step3_title: "3. Download & open Meeting Helper",
-    step3_desc: "Download the .dmg, drag Meeting Helper to Applications, and open it.",
+    step3_desc: "Download the .dmg, drag Meeting Helper to Applications, and open it. The first time, macOS blocks it: click Open Anyway in System Settings → Privacy & Security.",
     step4_title: "4. Grant permissions",
     step4_desc_1: "macOS will ask for audio permissions. Go to",
     step4_desc_2: "System Settings → Privacy & Security → Screen & System Audio Recording",
@@ -55,7 +55,7 @@ const t = {
   pt: {
     nav_download: "Baixar",
     nav_github: "GitHub",
-    hero_badge: "v1.0.30 — GRATUITO",
+    hero_badge: "v1.4.0 — GRATUITO",
     hero_title_1: "Suas reuniões, entendidas por IA.",
     hero_title_2: "Localmente.",
     hero_sub: "Transcrição em tempo real e análise por IA rodando inteiramente no seu computador. Sem nuvem. Sem assinaturas. Suas conversas permanecem suas.",
@@ -80,7 +80,7 @@ const t = {
     step2_desc: "Abra o Terminal e execute:",
     step2_note: "A primeira requisição após iniciar leva ~5-15s para carregar o modelo na memória (warmup). Depois disso, as respostas são rápidas.",
     step3_title: "3. Baixe e abra o Meeting Helper",
-    step3_desc: "Baixe o .dmg, arraste o Meeting Helper para Aplicativos e abra.",
+    step3_desc: "Baixe o .dmg, arraste o Meeting Helper para Aplicativos e abra. Na primeira vez o macOS bloqueia: clique em Abrir Mesmo Assim em Ajustes do Sistema → Privacidade e Segurança.",
     step4_title: "4. Conceda permissões",
     step4_desc_1: "O macOS pedirá permissões de áudio. Vá em",
     step4_desc_2: "Ajustes do Sistema → Privacidade e Segurança → Gravação de Tela e Áudio do Sistema",
@@ -104,7 +104,7 @@ const t = {
 
 type Lang = keyof typeof t;
 
-const DOWNLOAD_URL = "https://github.com/allanhal/helper/releases/download/v1.0.30/Meeting.Helper-1.0.30-arm64.dmg";
+const DOWNLOAD_URL = "https://github.com/allanhal/helper/releases/download/v1.4.0/Meeting.Helper-1.4.0-arm64.dmg";
 const WINDOWS_URL = "https://github.com/allanhal/helper/releases/download/v1.0.30/Meeting.Helper-1.0.30-win-x64.exe";
 const REPO_URL = "https://github.com/allanhal/helper";
 
@@ -341,7 +341,7 @@ export default function Home() {
             <span>{s.req_ollama}</span>
           </div>
           <div className="mt-4">
-            <span className="inline-block rounded-full border border-white/10 bg-white/5 px-3 py-1 text-xs font-mono text-zinc-400">v1.0.30</span>
+            <span className="inline-block rounded-full border border-white/10 bg-white/5 px-3 py-1 text-xs font-mono text-zinc-400">Mac v1.4.0 · Windows v1.0.30</span>
           </div>
         </div>
       </section>

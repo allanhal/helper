@@ -9,7 +9,7 @@ import { detectedLanguage, parseResult, pickLanguage, type Language, type Word }
 
 // Ends the server when our end of stdin closes, which happens even if the app crashes.
 // Otherwise it would stay behind holding 1.5 GB.
-const SUPERVISOR = `exec 3<&0
+export const SUPERVISOR = `exec 3<&0
 "$@" </dev/null 3<&- &
 server=$!
 (cat <&3 >/dev/null; kill $server) 2>/dev/null &
@@ -27,7 +27,7 @@ interface Server {
 let server: Promise<Server> | null = null
 let running: ChildProcess | null = null
 
-function freePort(): Promise<number> {
+export function freePort(): Promise<number> {
   return new Promise((resolve, reject) => {
     const probe = net.createServer()
     probe.on('error', reject)

@@ -106,15 +106,16 @@ function Report({ id, receivedAt, report, open }: StoredReport & { open: boolean
         />
         <Table
           title="Memory, heat and power"
-          head={["At", "Used", "Available", "Pressure", "Swap", "App", "Speech engine", "Live text", "Ollama", "CPU app/engine/live/Ollama", "Load", "Heat", "Battery", "Low Power"]}
+          head={["At", "Used", "Available", "Pressure", "Swap", "App", "Speech engine", "Live text", "Assistant", "Ollama", "CPU app/engine/live/assistant/Ollama", "Load", "Heat", "Battery", "Low Power"]}
           rows={samples.map((s) => {
             const engine = asFields(s.engine);
             const ollama = asFields(s.ollama);
             const live = asFields(s.liveText);
+            const assistant = asFields(s.assistant);
             return [
               clock(s.atMs), gb(s.memoryUsedMb), gb(s.memoryAvailableMb), asText(s.memoryPressure), gb(s.swapUsedMb),
-              gb(s.appMb), gb(engine.mb), gb(live.mb), gb(ollama.mb),
-              `${asText(s.appCpu)}% / ${asText(engine.cpu)}% / ${asText(live.cpu)}% / ${asText(ollama.cpu)}%`,
+              gb(s.appMb), gb(engine.mb), gb(live.mb), gb(assistant.mb), gb(ollama.mb),
+              `${asText(s.appCpu)}% / ${asText(engine.cpu)}% / ${asText(live.cpu)}% / ${asText(assistant.cpu)}% / ${asText(ollama.cpu)}%`,
               asText(s.load), asText(s.heat), asText(s.onBattery), asText(s.lowPowerMode),
             ];
           })}

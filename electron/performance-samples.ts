@@ -38,16 +38,18 @@ export function parseProcesses(text: string) {
   const engine = { mb: 0, cpu: 0 }
   const ollama = { mb: 0, cpu: 0 }
   const liveText = { mb: 0, cpu: 0 }
+  const assistant = { mb: 0, cpu: 0 }
   for (const line of text.split('\n')) {
     const match = /^\s*(\d+)\s+([\d.]+)\s+(.+)$/.exec(line)
     if (!match) continue
     const name = match[3].split('/').pop()!.trim()
-    const target = /^whisper-(server|cli)$/.test(name) ? engine : /^ollama/i.test(name) ? ollama : name === 'live-text' ? liveText : null
+    const target = /^whisper-(server|cli)$/.test(name) ? engine : /^ollama/i.test(name) ? ollama : name === 'live-text' ? liveText
+      : name === 'llama-server' ? assistant : null
     if (!target) continue
     target.mb += Math.round(Number(match[1]) / 1024)
     target.cpu += Math.round(Number(match[2]))
   }
-  return { engine, ollama, liveText }
+  return { engine, ollama, liveText, assistant }
 }
 
 export async function takeSample() {

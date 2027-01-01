@@ -6,6 +6,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [1.5.0] - 2027-01-01
+
+### Added
+
+- Ask questions about the conversation while it happens, and list what you promised to do. A small model (Qwen3.5 2B, 1.3 GB, downloaded when you ask for it) answers on your Mac through llama.cpp and shows the lines each answer is based on. Apple Silicon only; Ollama is not needed
+
+### Changed
+
+- The automatic Q&A panel, which needs Ollama, is hidden when Ollama has no models
+
 ## [1.4.0] - 2027-01-01
 
 ### Added

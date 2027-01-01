@@ -54,6 +54,16 @@ A PostToolUse hook in `.claude/settings.json` runs this automatically after each
 
 ---
 
+## Questions About the Conversation
+
+- `electron/assistant.ts` runs Qwen3.5 2B with a bundled `llama-server` (`scripts/fetch-assistant.mjs`, pinned version and checksum; model in `userData/assistant-models`). The user chose 2B, always loaded, and answers only when asked.
+- Prompts and parsing are in `electron/assistant-text.ts`. Instructions go after the transcript, in the question's language: this keeps the transcript cached and stops English answers to Portuguese questions. Re-measure accuracy when changing them.
+- No summary or "what was decided" button: measured, the 2B model invents agreements there (4B did much better). Promises work because the model judges the user's own lines one at a time (`promisePrompt`); given a list it skips lines.
+- Quotes are shown only if they really are in the transcript. Never log questions or answers.
+- It is separate from the Ollama Q&A below, which stays for people who have Ollama.
+
+---
+
 ## Diagnostics Reports
 
 - `electron/diagnostics.ts` sends speed, memory, heat, hardware and cleaned logs automatically (can be turned off under Report). **Never** add audio, transcript text, names or paths; error text is reduced to known labels because it can quote speech.

@@ -14,6 +14,24 @@ const en = {
   tip_unmute_speaker: 'Unmute speaker',
   tip_mute_speaker: 'Mute speaker',
 
+  // ── Questions about the conversation ────────────────────
+  ask_title: 'Ask about the conversation',
+  ask_intro: 'A small model on this Mac answers questions about what was said. It downloads once (1.3 GB) and nothing leaves your Mac.',
+  ask_download: 'Download (1.3 GB)',
+  ask_downloading: (pct: number) => `Downloading the model (${pct}%). You can keep recording.`,
+  ask_loading: 'Loading the model\u2026',
+  ask_failed: 'The model could not be downloaded or started.',
+  ask_retry: 'Try again',
+  ask_empty: 'Start recording, then ask about what was said.',
+  ask_hint: 'Ask for something specific, such as a date, a price or who does what. Answers can be wrong, so check the lines shown below them. Summaries are not reliable yet.',
+  ask_quick: ['What did I promise to do?'],
+  ask_promises: 'You may have promised this:',
+  ask_no_promises: 'I found nothing you promised to do.',
+  ask_placeholder: 'Ask a question',
+  ask_send: 'Ask',
+  ask_thinking: 'Thinking\u2026',
+  ask_error: 'No answer this time. Please try again.',
+
   // ── Diagnostics report ─────────────────────────────────
   btn_report: 'Report',
   report_title: 'Automatic reports',
@@ -260,6 +278,24 @@ const pt: Strings = {
   tip_mute_mic: 'Silenciar microfone',
   tip_unmute_speaker: 'Ativar alto-falante',
   tip_mute_speaker: 'Silenciar alto-falante',
+
+  // ── Perguntas sobre a conversa ────────────────────
+  ask_title: 'Pergunte sobre a conversa',
+  ask_intro: 'Um modelo pequeno neste Mac responde perguntas sobre o que foi dito. Ele é baixado uma vez (1,3 GB) e nada sai do seu Mac.',
+  ask_download: 'Baixar (1,3 GB)',
+  ask_downloading: (pct: number) => `Baixando o modelo (${pct}%). Você pode continuar gravando.`,
+  ask_loading: 'Carregando o modelo\u2026',
+  ask_failed: 'Não foi possível baixar ou iniciar o modelo.',
+  ask_retry: 'Tentar de novo',
+  ask_empty: 'Comece a gravar e pergunte sobre o que foi dito.',
+  ask_hint: 'Pergunte algo específico, como uma data, um valor ou quem faz o quê. As respostas podem errar: confira as falas mostradas abaixo delas. Resumos ainda não são confiáveis.',
+  ask_quick: ['O que eu prometi fazer?'],
+  ask_promises: 'Você pode ter prometido isto:',
+  ask_no_promises: 'Não encontrei nada que você prometeu fazer.',
+  ask_placeholder: 'Faça uma pergunta',
+  ask_send: 'Perguntar',
+  ask_thinking: 'Pensando\u2026',
+  ask_error: 'Sem resposta desta vez. Tente de novo.',
 
   // ── Diagnostics report ─────────────────────────────────
   btn_report: 'Relatório',

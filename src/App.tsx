@@ -9,6 +9,7 @@ import { useStorage } from './hooks/useStorage'
 import { Toolbar } from './components/Toolbar'
 import { TranscriptColumns } from './components/TranscriptColumns'
 import { AudioMeter } from './components/AudioMeter'
+import { AskPanel } from './components/AskPanel'
 import { UnderstandingPanel } from './components/UnderstandingPanel'
 import { HistoryPanel } from './components/HistoryPanel'
 import { OllamaManager } from './components/OllamaManager'
@@ -164,6 +165,7 @@ function MainApp({ nativeAudio, onAudioTest }: MainAppProps) {
 
   const { enqueueChunk, cancelTranscription, updateDrafts, dropDraft, drafts, isTranscribing, error: transcriptionError } = useTranscription()
 
+  const isRecordingRef = useRef(false)
   const [speakers] = useState(() => createSpeakerTimeline(
     (recording, samples) => window.electronAPI.pushMacAudio(recording, samples),
   ))
@@ -176,6 +178,19 @@ function MainApp({ nativeAudio, onAudioTest }: MainAppProps) {
     ]
     return () => unsubs.forEach((unsub) => unsub())
   }, [speakers])
+
+  const [assistant, setAssistant] = useState<AssistantStatus>({ state: 'unsupported', done: 0 })
+  useEffect(() => {
+    const unsub = window.electronAPI.onAssistantStatus(setAssistant)
+    window.electronAPI.prepareAssistant().then(setAssistant).catch(console.error)
+    return unsub
+  }, [])
+  const conversation = transcripts.merged || Object.values(transcripts)[0] || ''
+  useEffect(() => {
+    if (isRecordingRef.current) window.electronAPI.catchUpAssistant(conversation)
+  }, [conversation])
+  // Starts the questions over when the conversation is cleared
+  const [conversationId, setConversationId] = useState(0)
 
   const labelFor = useCallback((source: AudioSource | undefined, person: number | null) => {
     if (!source) return ''
@@ -229,6 +244,8 @@ function MainApp({ nativeAudio, onAudioTest }: MainAppProps) {
     return () => clearInterval(timer)
   }, [isRecording, updateDrafts, peekPhrases, speakers])
 
+  useEffect(() => { isRecordingRef.current = isRecording }, [isRecording])
+
   useEffect(() => { window.electronAPI.setAutoReport(autoReport).catch(console.error) }, [autoReport])
 
   useEffect(() => {
@@ -263,6 +280,7 @@ function MainApp({ nativeAudio, onAudioTest }: MainAppProps) {
   const handleClear = useCallback(() => {
     setTranscripts({})
     speakers.reset()
+    setConversationId((id) => id + 1)
     setDetectedLanguage(null)
     cancelTranscription()
     clearUnderstanding()
@@ -466,13 +484,21 @@ function MainApp({ nativeAudio, onAudioTest }: MainAppProps) {
 
       <div className="flex-1 overflow-hidden flex">
         <div style={{ width: understandingWidth, flexShrink: 0, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
-          <UnderstandingPanel
-            questionContext={questionContext}
-            answerContext={answerContext}
-            threadStatuses={threadStatuses}
-            liveCharsOffset={liveCharsOffset}
-            isActive={understandingActive}
-          />
+          {assistant.state !== 'unsupported' && (
+            <AskPanel key={conversationId} status={assistant} transcript={conversation} />
+          )}
+          {/* Automatic answers need Ollama */}
+          {(assistant.state === 'unsupported' || ollamaModels.length > 0) && (
+            <div className="flex-1 min-h-0">
+              <UnderstandingPanel
+                questionContext={questionContext}
+                answerContext={answerContext}
+                threadStatuses={threadStatuses}
+                liveCharsOffset={liveCharsOffset}
+                isActive={understandingActive}
+              />
+            </div>
+          )}
         </div>
         {/* Draggable resize divider */}
         <div

@@ -8,6 +8,20 @@ declare global {
     words?: Array<[string, number, number]>
   }
 
+  interface AssistantStatus {
+    state: 'unsupported' | 'missing' | 'downloading' | 'loading' | 'ready' | 'failed'
+    /** Share downloaded, 0 to 1 */
+    done: number
+  }
+
+  interface AssistantAnswer {
+    /** For promises the quotes are the answer, and text is empty */
+    kind: 'answer' | 'promises'
+    text: string
+    /** Transcript lines it is based on */
+    quotes: string[]
+  }
+
   /** Recording waits while the speech models load */
   interface EngineStatus {
     loading: boolean
@@ -181,6 +195,14 @@ declare global {
     onModelDownloadComplete: (cb: (p: ModelDownloadComplete) => void) => () => void
     onMergeChunk: (cb: (text: string) => void) => () => void
     onMergeDone: (cb: (result: { ok: boolean; reason?: string }) => void) => () => void
+    // Questions about the conversation
+    prepareAssistant: () => Promise<AssistantStatus>
+    downloadAssistant: () => Promise<void>
+    askAssistant: (question: string, transcript: string) => Promise<AssistantAnswer | null>
+    /** Lets the model read new lines ahead of the next question */
+    catchUpAssistant: (transcript: string) => void
+    onAssistantStatus: (cb: (status: AssistantStatus) => void) => () => void
+
     // Live Understanding
     startUnderstandingSession: (model?: string) => Promise<{ ok: boolean }>
     stopUnderstandingSession: () => Promise<{ ok: boolean }>

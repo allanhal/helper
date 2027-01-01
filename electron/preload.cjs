@@ -98,6 +98,17 @@ contextBridge.exposeInMainWorld('electronAPI', {
     ipcRenderer.on('merge-done', handler)
     return () => ipcRenderer.removeListener('merge-done', handler)
   },
+  // Questions about the conversation
+  prepareAssistant: () => ipcRenderer.invoke('assistant:prepare'),
+  downloadAssistant: () => ipcRenderer.invoke('assistant:download'),
+  askAssistant: (question, transcript) => ipcRenderer.invoke('assistant:ask', question, transcript),
+  catchUpAssistant: (transcript) => ipcRenderer.send('assistant:catch-up', transcript),
+  onAssistantStatus: (cb) => {
+    const handler = (_e, status) => cb(status)
+    ipcRenderer.on('assistant-status', handler)
+    return () => ipcRenderer.removeListener('assistant-status', handler)
+  },
+
   // Live Understanding
   startUnderstandingSession: (model) => ipcRenderer.invoke('start-understanding-session', model),
   stopUnderstandingSession: () => ipcRenderer.invoke('stop-understanding-session'),

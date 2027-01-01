@@ -133,6 +133,9 @@ mac:
       to: "audio-helper"
     - from: "native/live-text/build/live-text"
       to: "live-text"
+    - from: "native/assistant/build"
+      to: "assistant"
+      filter: ["llama-server", "*.dylib", "LICENSE"]
     - from: "node_modules/nodejs-whisper/cpp/whisper.cpp/build/bin/whisper-cli"
       to: "whisper/whisper-cli"
     - from: "node_modules/nodejs-whisper/cpp/whisper.cpp/build/bin/whisper-server"

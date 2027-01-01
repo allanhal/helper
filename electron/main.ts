@@ -14,6 +14,7 @@ import { prepareWhisperServer, stopWhisperServer, transcribeWithServer } from '.
 import type { Language } from './whisper-result.js'
 import { isInvented, isSilent } from './whisper-result.js'
 import { liveTextStatus, onLiveTextStatus, phraseHeard, pushLiveText, pushMacAudio, startLiveText, stopLiveText } from './live-text.js'
+import { askAssistant, catchUpAssistant, downloadAssistant, prepareAssistant, stopAssistant } from './assistant.js'
 import { samplePerformance } from './performance-samples.js'
 import { buildReport, recordDraft, recordEvent, recordPhrase, sendFinalReport, setAutoReport } from './diagnostics.js'
 
@@ -728,6 +729,7 @@ app.on('before-quit', (event) => {
   stopNativeAudio()
   stopWhisperServer()
   stopLiveText()
+  stopAssistant()
   if (ollamaProcess)     { ollamaProcess.kill();     ollamaProcess     = null }
   if (ollamaFastProcess) { ollamaFastProcess.kill(); ollamaFastProcess = null }
 })
@@ -1012,6 +1014,11 @@ ipcMain.handle('prepare-transcriber', (event) => {
   }
   return engineStatus()
 })
+
+ipcMain.handle('assistant:prepare', (event) => prepareAssistant(event.sender))
+ipcMain.handle('assistant:download', () => downloadAssistant())
+ipcMain.handle('assistant:ask', (_e, question, transcript) => askAssistant(question, transcript))
+ipcMain.on('assistant:catch-up', (_e, transcript) => catchUpAssistant(transcript))
 
 // Only the loaded engine is fast enough for this; without it, text appears when a phrase ends.
 ipcMain.handle('transcribe-draft', async (_e, samples: Float32Array, source: unknown) => {
