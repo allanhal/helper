@@ -44,8 +44,17 @@ A PostToolUse hook in `.claude/settings.json` runs this automatically after each
 - Permissions are tied to the app's signature. `build/sign-mac.cjs` uses the local "Meeting Helper Local Signing" certificate when present, so they survive rebuilds.
 - Run `pnpm build:whisper` once after install (needs cmake): without it the packaged app has no speech engine. `electron/whisper-server.ts` keeps Whisper loaded; `whisper-cli` is the fallback.
 - Publish the DMG from a Mac that has the certificate (`gh release create vX.Y.Z <dmg>`). CI then adds the Windows build and keeps that DMG.
+- Live words come from `native/live-text` (Nemotron through FluidAudio, Neural Engine, model in `userData/live-models`), run by `electron/live-text.ts`. Whisper writes the final text, and the live words too while that model is missing or has failed.
+- `src/utils/echo.ts` skips mic phrases that are the Mac's own sound. Its limit was measured on real MacBook speakers; re-measure before changing it.
 - In `pnpm dev`, macOS assigns permissions to the terminal, so test capture with a packaged app: `pnpm build && pnpm exec electron-builder --mac dir --publish never`.
 - Opening a Bluetooth headset's mic switches it to call mode, which can stall system capture. The helper detects this and rebuilds that track only.
+
+---
+
+## Diagnostics Reports
+
+- `electron/diagnostics.ts` sends speed, memory, heat, hardware and cleaned logs automatically (can be turned off under Report). **Never** add audio, transcript text, names or paths; error text is reduced to known labels because it can quote speech.
+- Received by `landing/src/app/api/reports`, shown at `/admin` (`ADMIN_PASSWORD` in the homelab's `.env`) or with `landing/reports.sh`. Deploy with `landing/deploy.sh`.
 
 ---
 

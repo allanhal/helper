@@ -52,7 +52,7 @@ describe('createAudioChunker', () => {
   })
 
   it('shows the phrase in progress without consuming it', () => {
-    const { chunks, chunker } = run([tone(1, 0), tone(0.2, 0.1)])
+    const { chunks, chunker } = run([tone(1, 0), tone(0.1, 0.1)])
     expect(chunker.peek()).toBeNull()
     chunker.push(tone(1, 0.1))
     const phrase = chunker.peek()!

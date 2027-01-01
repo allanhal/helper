@@ -1,6 +1,6 @@
 import { useState, useCallback, useEffect, useRef } from 'react'
 import { useI18n } from '../i18n'
-import { createLoudnessHistory, isEcho, type LoudnessHistory } from '../utils/echo'
+import { createAudioHistory, echoShare, type AudioHistory } from '../utils/echo'
 import { createAudioChunker, FRAME, pcm16ToFloat32, TARGET_SAMPLE_RATE, type AudioChunker, type OpenPhrase } from '../utils/audioChunker'
 
 const AUDIO_DEBUG = import.meta.env.VITE_AUDIO_DEBUG === '1'
@@ -37,7 +37,15 @@ type Track = AudioSource | 'mixed'
  */
 export type SpokenPhrase = OpenPhrase & { source?: AudioSource }
 
+// Measured with quiet speech on real MacBook speakers: echo alone scores 0.78 to 1,
+// and at most 0.47 once someone speaks over it
+const ECHO_SHARE = 0.75
+const ECHO_CHECK_FRAMES = 35
+const ECHO_RECHECK_FRAMES = 25
+const AUDIBLE = 0.0005
+
 interface FinishedPhrase {
+  id: number
   chunk: Float32Array
   framesAgo: number
   /** Frames the track had received when the phrase was cut */
@@ -45,9 +53,9 @@ interface FinishedPhrase {
 }
 
 export function useAudioCapture(
-  onChunk: (chunk: Float32Array, source?: AudioSource) => void,
-  /** The mic's phrase turned out to be the Mac's own audio */
-  onEcho?: (source: AudioSource) => void,
+  onChunk: (chunk: Float32Array, source: AudioSource | undefined, id: number) => void,
+  /** A phrase that will not be transcribed: a click, or the mic hearing the Mac */
+  onDrop?: (id: number) => void,
 ) {
   const { s } = useI18n()
   const [isRecording, setIsRecording] = useState(false)
@@ -61,11 +69,13 @@ export function useAudioCapture(
   const systemStreamRef = useRef<MediaStream | null>(null)
   const micStreamRef = useRef<MediaStream | null>(null)
   const chunkersRef = useRef<Partial<Record<Track, AudioChunker>>>({})
-  const loudnessRef = useRef<Partial<Record<Track, LoudnessHistory>>>({})
+  const historyRef = useRef<Partial<Record<Track, AudioHistory>>>({})
   const finishedRef = useRef<FinishedPhrase[]>([])
-  const frameRmsRef = useRef<number[]>([])
+  const framesRef = useRef<Float32Array[]>([])
+  // Latest verdict on the mic's phrase in progress
+  const micCheckRef = useRef({ id: 0, frames: 0, echo: false })
   const onChunkRef = useRef(onChunk)
-  const onEchoRef = useRef(onEcho)
+  const onDropRef = useRef(onDrop)
   const mutedRef = useRef({ mic: false, system: false })
   // Set while the native helper is in use; calling it unsubscribes and stops the helper.
   const stopNativeRef = useRef<(() => void) | null>(null)
@@ -75,7 +85,7 @@ export function useAudioCapture(
   const audioDebugStatsRef = useRef<AudioDebugStats>({ ...EMPTY_AUDIO_DEBUG_STATS })
   const smoothedLevelRef = useRef<Partial<Record<Track, number>>>({})
 
-  useEffect(() => { onChunkRef.current = onChunk; onEchoRef.current = onEcho }, [onChunk, onEcho])
+  useEffect(() => { onChunkRef.current = onChunk; onDropRef.current = onDrop }, [onChunk, onDrop])
   useEffect(() => { mutedRef.current = { mic: micMuted, system: speakerMuted } }, [micMuted, speakerMuted])
 
   const flushAudioDebugStats = useCallback((reason: 'interval' | 'stop') => {
@@ -96,34 +106,40 @@ export function useAudioCapture(
     audioDebugStatsRef.current = { ...EMPTY_AUDIO_DEBUG_STATS }
   }, [])
 
-  const micEchoes = useCallback((end: number, frames: number): boolean => {
-    const { mic, system } = loudnessRef.current
-    return !!mic && !!system && isEcho(mic, system, end, frames)
+  /** How much of the mic's sound is the Mac's own audio, or null without system capture. */
+  const micEchoShare = useCallback((end: number, frames: number): number | null => {
+    const { mic, system } = historyRef.current
+    return mic && system ? echoShare(mic, system, end, frames) : null
   }, [])
 
   const emitFinished = useCallback((track: Track) => {
-    const loudness = loudnessRef.current[track] ??= createLoudnessHistory()
-    const rms = frameRmsRef.current.splice(0)
-    if (rms.length > 0) loudness.add(rms, performance.now())
-    for (const { chunk, framesAgo, seen } of finishedRef.current.splice(0)) {
-      const end = loudness.last() - framesAgo - (rms.length - seen)
-      if (track === 'mic' && micEchoes(end, Math.round(chunk.length / FRAME))) {
-        window.electronAPI.log('info', 'Mic phrase skipped: echo of the Mac', { seconds: +(chunk.length / TARGET_SAMPLE_RATE).toFixed(1) })
-        onEchoRef.current?.(track)
-      } else {
-        onChunkRef.current(chunk, track === 'mixed' ? undefined : track)
+    const history = historyRef.current[track] ??= createAudioHistory()
+    const frames = framesRef.current.splice(0)
+    if (frames.length > 0) history.add(frames, performance.now())
+    for (const { id, chunk, framesAgo, seen } of finishedRef.current.splice(0)) {
+      const end = history.last() - framesAgo - (frames.length - seen)
+      const share = track === 'mic' ? micEchoShare(end, Math.round(chunk.length / FRAME)) : null
+      if (share !== null) {
+        window.electronAPI.log('info', 'Mic phrase checked for echo', {
+          seconds: +(chunk.length / TARGET_SAMPLE_RATE).toFixed(1), share: +share.toFixed(2), skipped: share >= ECHO_SHARE,
+        })
       }
+      if (share !== null && share >= ECHO_SHARE) onDropRef.current?.(id)
+      else onChunkRef.current(chunk, track === 'mixed' ? undefined : track, id)
     }
-  }, [micEchoes])
+  }, [micEchoShare])
 
   const processAudio = useCallback((input: Float32Array, track: Track) => {
     const chunker = chunkersRef.current[track] ??= createAudioChunker(
-      (chunk, framesAgo) => {
+      (chunk, framesAgo, id) => {
         if (AUDIO_DEBUG) audioDebugStatsRef.current.emittedChunks++
-        finishedRef.current.push({ chunk, framesAgo, seen: frameRmsRef.current.length })
+        finishedRef.current.push({ id, chunk, framesAgo, seen: framesRef.current.length })
       },
-      () => { if (AUDIO_DEBUG) audioDebugStatsRef.current.skippedSilentChunks++ },
-      (frameRms) => { frameRmsRef.current.push(frameRms) },
+      (id) => {
+        if (AUDIO_DEBUG) audioDebugStatsRef.current.skippedSilentChunks++
+        onDropRef.current?.(id)
+      },
+      (frame) => { framesRef.current.push(frame) },
     )
     const rms = chunker.push(input)
     emitFinished(track)
@@ -181,7 +197,7 @@ export function useAudioCapture(
     const startId = ++startIdRef.current
     releaseNative()
     chunkersRef.current = {}
-    loudnessRef.current = {}
+    historyRef.current = {}
     smoothedLevelRef.current = {}
 
     try {
@@ -308,21 +324,37 @@ export function useAudioCapture(
       audioContextRef.current = null
     }
     chunkersRef.current = {}
-    loudnessRef.current = {}
+    historyRef.current = {}
     smoothedLevelRef.current = {}
     setAudioLevel(0)
     setIsRecording(false)
   }, [flushAudioDebugStats, releaseNative, emitFinished])
+
+  const micIsEcho = useCallback((phrase: OpenPhrase): boolean => {
+    const { mic, system } = historyRef.current
+    if (!mic || !system) return false
+    const frames = phrase.samples / FRAME
+    const check = micCheckRef.current
+    if (frames < ECHO_CHECK_FRAMES) {
+      // Too short to tell: wait only while the Mac is playing something
+      return system.read(system.last(), ECHO_CHECK_FRAMES).some((v) => Math.abs(v) > AUDIBLE)
+    }
+    if (check.id !== phrase.id || frames - check.frames >= ECHO_RECHECK_FRAMES) {
+      const echo = echoShare(mic, system, mic.last(), frames) >= ECHO_SHARE
+      micCheckRef.current = { id: phrase.id, frames, echo }
+      if (echo) onDropRef.current?.(phrase.id)
+    }
+    return micCheckRef.current.echo
+  }, [])
 
   /** What is being said right now, per speaker. */
   const peekPhrases = useCallback((): SpokenPhrase[] =>
     (Object.entries(chunkersRef.current) as Array<[Track, AudioChunker]>).flatMap(([track, chunker]) => {
       const phrase = chunker.peek()
       if (!phrase) return []
-      const end = loudnessRef.current[track]?.last() ?? 0
-      if (track === 'mic' && micEchoes(end, phrase.samples / FRAME)) return []
+      if (track === 'mic' && micIsEcho(phrase)) return []
       return [{ ...phrase, source: track === 'mixed' ? undefined : track }]
-    }), [micEchoes])
+    }), [micIsEcho])
 
   const toggleMicMute = useCallback(() => {
     setMicMuted(prev => {

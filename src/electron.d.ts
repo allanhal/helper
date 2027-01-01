@@ -122,6 +122,10 @@ declare global {
     // Audio
     getDesktopSourceId: () => Promise<string | null>
     prepareTranscriber: () => Promise<void>
+    /** Newest sound of a phrase being spoken; a new id starts a new phrase */
+    pushLiveText: (source: AudioSource | undefined, id: number, samples: Float32Array) => void
+    onLiveText: (cb: (update: { source: AudioSource | 'mixed'; id: number; text: string }) => void) => () => void
+    onLiveTextReady: (cb: (ready: boolean) => void) => () => void
     /** Text so far of a phrase still being spoken; empty when unavailable */
     transcribeDraft: (samples: Float32Array, source?: AudioSource) => Promise<string>
     transcribe: (samples: Float32Array, source?: AudioSource, waitedMs?: number) => Promise<TranscribeResult[]>

@@ -7,9 +7,6 @@ const LONG_PHRASE_FRAMES = 200 // 4 s
 const LONG_END_SILENCE_FRAMES = 13
 const TAIL_FRAMES = 10
 const MIN_VOICED_FRAMES = 8 // shorter sounds are clicks, not words
-// Shorter starts of a phrase make Whisper guess
-const DRAFT_MIN_FRAMES = 40
-const DRAFT_MIN_VOICED_FRAMES = 20
 const MAX_FRAMES = 400 // 8 s
 const CUT_WINDOW_FRAMES = 125 // without a pause, cut at the quietest moment of the last 2.5 s
 const MIN_SAMPLES = TARGET_SAMPLE_RATE * 1.1 // Whisper ignores clips under 1 s
@@ -46,12 +43,18 @@ interface Frame {
   voiced: boolean
 }
 
+// Unique across tracks and recordings, so late text can never land in another phrase
+let nextPhraseId = 1
+
 /** The phrase being spoken right now. */
 export interface OpenPhrase {
   /** Changes with every new phrase on the track */
   id: number
   samples: number
+  voicedFrames: number
   read: () => Float32Array
+  /** Only the sound after the first `offset` samples */
+  readFrom: (offset: number) => Float32Array
 }
 
 const toSamples = (phrase: Frame[]) => {
@@ -63,9 +66,9 @@ const toSamples = (phrase: Frame[]) => {
 /** Filters one audio track and cuts it into phrases at natural pauses, dropping silence. */
 export function createAudioChunker(
   /** `framesAgo` is how long before the newest frame the phrase ended. */
-  onChunk: (chunk: Float32Array, framesAgo: number) => void,
-  onDiscard?: () => void,
-  onFrame?: (rms: number) => void,
+  onChunk: (chunk: Float32Array, framesAgo: number, id: number) => void,
+  onDiscard?: (id: number) => void,
+  onFrame?: (frame: Float32Array) => void,
 ) {
   let partial = new Float32Array(FRAME)
   let filled = 0
@@ -75,20 +78,21 @@ export function createAudioChunker(
   let speaking = false
   let frames: Frame[] = [] // the pre-roll until speech starts, then the phrase
   let silentRun = 0
-  let phraseId = 0
+  let phraseId = nextPhraseId++
 
   const emit = (phrase: Frame[], framesAgo: number) => {
-    phraseId++
+    const id = phraseId
+    phraseId = nextPhraseId++
     if (phrase.filter((f) => f.voiced).length < MIN_VOICED_FRAMES) {
-      onDiscard?.()
+      onDiscard?.(id)
       return
     }
-    onChunk(toSamples(phrase), framesAgo)
+    onChunk(toSamples(phrase), framesAgo, id)
   }
 
   const handleFrame = (samples: Float32Array) => {
     const rms = rmsOf(samples)
-    onFrame?.(rms)
+    onFrame?.(samples)
     noise = Math.max(1e-5, Math.min(rms, noise * NOISE_RISE))
     const threshold = Math.min(MAX_THRESHOLD, Math.max(MIN_THRESHOLD, noise * NOISE_RATIO))
     // Once speaking, a lower bar keeps soft word endings
@@ -139,11 +143,21 @@ export function createAudioChunker(
     },
     /** Null unless someone is speaking. Nothing is consumed: the phrase is still emitted later. */
     peek(): OpenPhrase | null {
-      if (!speaking || frames.length < DRAFT_MIN_FRAMES) return null
-      if (frames.filter((f) => f.voiced).length < DRAFT_MIN_VOICED_FRAMES) return null
-      const phrase = frames
-      const length = phrase.length
-      return { id: phraseId, samples: length * FRAME, read: () => toSamples(phrase.slice(0, length)) }
+      const voicedFrames = speaking ? frames.filter((f) => f.voiced).length : 0
+      if (voicedFrames < MIN_VOICED_FRAMES) return null
+      const phrase = frames.slice()
+      return {
+        id: phraseId,
+        samples: phrase.length * FRAME,
+        voicedFrames,
+        read: () => toSamples(phrase),
+        readFrom: (offset) => {
+          const rest = phrase.slice(Math.floor(offset / FRAME))
+          const out = new Float32Array(rest.length * FRAME)
+          rest.forEach((f, i) => out.set(f.samples, i * FRAME))
+          return out
+        },
+      }
     },
     /** Emits the phrase in progress, so stopping mid-sentence keeps the last words. */
     flush() {

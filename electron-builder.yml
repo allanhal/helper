@@ -131,6 +131,8 @@ mac:
   extraResources:
     - from: "native/audio-helper/build/audio-helper"
       to: "audio-helper"
+    - from: "native/live-text/build/live-text"
+      to: "live-text"
     - from: "node_modules/nodejs-whisper/cpp/whisper.cpp/build/bin/whisper-cli"
       to: "whisper/whisper-cli"
     - from: "node_modules/nodejs-whisper/cpp/whisper.cpp/build/bin/whisper-server"

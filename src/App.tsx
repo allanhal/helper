@@ -163,7 +163,7 @@ function MainApp({ nativeAudio, onAudioTest }: MainAppProps) {
 
   const { enqueueChunk, cancelTranscription, updateDrafts, dropDraft, drafts, isTranscribing, error: transcriptionError } = useTranscription()
 
-  const handleNewChunk = useCallback((chunk: Float32Array, source?: AudioSource) => {
+  const handleNewChunk = useCallback((chunk: Float32Array, source: AudioSource | undefined, id: number) => {
     const label = source ? `${source === 'mic' ? s.label_you : s.label_others}: ` : ''
     lastChunkRef.current = chunk
     // Run whisper.cpp models via existing transcribe pipeline
@@ -181,7 +181,7 @@ function MainApp({ nativeAudio, onAudioTest }: MainAppProps) {
         const text = results[0].text.trim()
         if (text) pushTranscriptChunk(label + text)
       }
-    }, source)
+    }, source, id)
   }, [enqueueChunk, understandingActive, pushTranscriptChunk, s.label_you, s.label_others])
 
   const handleMerge = useCallback(async (results: TranscribeResult[]) => {
@@ -197,7 +197,7 @@ function MainApp({ nativeAudio, onAudioTest }: MainAppProps) {
 
   useEffect(() => {
     if (!isRecording) return
-    const timer = setInterval(() => { void updateDrafts(peekPhrases()) }, 50)
+    const timer = setInterval(() => { updateDrafts(peekPhrases()) }, 50)
     return () => clearInterval(timer)
   }, [isRecording, updateDrafts, peekPhrases])
 

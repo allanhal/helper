@@ -6,6 +6,17 @@ contextBridge.exposeInMainWorld('electronAPI', {
   // Audio
   getDesktopSourceId: () => ipcRenderer.invoke('get-desktop-source-id'),
   prepareTranscriber: () => ipcRenderer.invoke('prepare-transcriber'),
+  pushLiveText: (source, id, samples) => ipcRenderer.send('live-text:push', source, id, samples),
+  onLiveText: (cb) => {
+    const handler = (_e, update) => cb(update)
+    ipcRenderer.on('live-text', handler)
+    return () => ipcRenderer.removeListener('live-text', handler)
+  },
+  onLiveTextReady: (cb) => {
+    const handler = (_e, ready) => cb(ready)
+    ipcRenderer.on('live-text-ready', handler)
+    return () => ipcRenderer.removeListener('live-text-ready', handler)
+  },
   transcribeDraft: (samples, source) => ipcRenderer.invoke('transcribe-draft', samples, source),
   transcribe: (samples, source, waitedMs) => ipcRenderer.invoke('transcribe', samples, source, waitedMs),
   mergeTranscripts: (results) => ipcRenderer.invoke('merge-transcripts', results),

@@ -1,46 +1,51 @@
 import { describe, expect, it } from 'vitest'
-import { createLoudnessHistory, isEcho } from './echo'
+import { createAudioHistory, ECHO_FRAME, echoShare } from './echo'
 
-// Loudness that rises and falls like speech, different for each seed
-const speech = (frames: number, seed: number) =>
-  Array.from({ length: frames }, (_, i) =>
-    0.05 * Math.max(0, Math.sin(i / (4 + seed)) + Math.sin(i / (7.3 + seed * 2)) * 0.8))
+const FRAMES = 200
+let seed = 1
+const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647 - 0.5
 
-const track = (rms: number[], now = 10_000, step = 5) => {
-  const history = createLoudnessHistory()
-  for (let i = 0; i < rms.length; i += step) {
-    history.add(rms.slice(i, i + step), now - (rms.length - i - step) * 20)
+// Noise in bursts, like syllables
+const voice = (period: number) =>
+  Float32Array.from({ length: FRAMES * ECHO_FRAME }, (_, i) => random() * Math.max(0, Math.sin(i / period)) * 0.2)
+
+const track = (samples: Float32Array) => {
+  const history = createAudioHistory()
+  for (let i = 0; i < FRAMES; i += 5) {
+    history.add(Array.from({ length: 5 }, (_, k) => samples.slice((i + k) * ECHO_FRAME, (i + k + 1) * ECHO_FRAME)), 10_000 + (i + 5) * 20)
   }
   return history
 }
 
-describe('isEcho', () => {
-  const played = speech(300, 1)
+describe('echoShare', () => {
+  const played = voice(900)
+  const echo = played.map((_, i) => 0.1 * (played[i - 1600] ?? 0) + 0.05 * (played[i - 2100] ?? 0))
+  const share = (mic: Float32Array) => {
+    const heard = track(mic)
+    return echoShare(heard, track(played), heard.last(), FRAMES)
+  }
 
-  it('recognises a quieter, delayed copy with background noise', () => {
-    const heard = [...Array(8).fill(0), ...played.slice(0, -8)].map((v) => v * 0.1 + 0.0005)
-    const mic = track(heard)
-    expect(isEcho(mic, track(played), mic.last(), 300)).toBe(true)
+  it('recognises the Mac heard quietly through the mic, with background noise', () => {
+    expect(share(echo.map((v) => v + random() * 0.002))).toBeGreaterThan(0.75)
   })
 
-  it('keeps someone else speaking, alone or over the Mac', () => {
-    const voice = speech(300, 2)
-    const alone = track(voice)
-    expect(isEcho(alone, track(played), alone.last(), 300)).toBe(false)
-    const both = track(voice.map((v, i) => v + played[i] * 0.3))
-    expect(isEcho(both, track(played), both.last(), 300)).toBe(false)
+  it('does not mistake a voice for an echo, alone or over the Mac', () => {
+    const own = voice(1300)
+    expect(share(own)).toBeLessThan(0.2)
+    expect(share(own.map((v, i) => v * 0.1 + echo[i]))).toBeLessThan(0.75)
   })
 
-  it('keeps the mic when the Mac is silent', () => {
+  it('finds nothing when the Mac is silent', () => {
     const mic = track(played)
-    expect(isEcho(mic, track(Array(300).fill(0)), mic.last(), 300)).toBe(false)
+    expect(echoShare(mic, track(new Float32Array(FRAMES * ECHO_FRAME)), mic.last(), FRAMES)).toBe(0)
   })
 
   it('stays aligned when audio arrives in a burst', () => {
-    const history = createLoudnessHistory()
-    history.add([1, 2], 1000)
-    history.add([3, 4], 1200)
-    history.add([5, 6], 1200)
-    expect(history.read(history.last(), 6)).toEqual([1, 2, 3, 4, 5, 6])
+    const history = createAudioHistory()
+    const frame = (v: number) => new Float32Array(ECHO_FRAME).fill(v)
+    history.add([frame(1), frame(2)], 1000)
+    history.add([frame(3), frame(4)], 1200)
+    history.add([frame(5), frame(6)], 1200)
+    expect([0, 1, 2, 3, 4, 5].map((i) => history.read(history.last(), 6)[i * ECHO_FRAME])).toEqual([1, 2, 3, 4, 5, 6])
   })
 })

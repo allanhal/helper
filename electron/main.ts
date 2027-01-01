@@ -12,6 +12,7 @@ import { logger } from './logger.js'
 import { isNativeAudioAvailable, playTestSound, startNativeAudio, stopNativeAudio } from './native-audio.js'
 import { prepareWhisperServer, stopWhisperServer, transcribeWithServer } from './whisper-server.js'
 import type { Language } from './whisper-result.js'
+import { pushLiveText, startLiveText, stopLiveText } from './live-text.js'
 import { samplePerformance } from './performance-samples.js'
 import { buildReport, recordDraft, recordEvent, recordPhrase, sendFinalReport, setAutoReport } from './diagnostics.js'
 
@@ -725,6 +726,7 @@ app.on('before-quit', (event) => {
   }
   stopNativeAudio()
   stopWhisperServer()
+  stopLiveText()
   if (ollamaProcess)     { ollamaProcess.kill();     ollamaProcess     = null }
   if (ollamaFastProcess) { ollamaFastProcess.kill(); ollamaFastProcess = null }
 })
@@ -984,7 +986,10 @@ function resolveWhisperLanguage(): string {
 const spokenLanguage = new Map<string, Language | null>()
 
 // Loads the model ahead of the first phrase. Also called on Record, in case it has stopped.
-ipcMain.handle('prepare-transcriber', () => {
+ipcMain.on('live-text:push', (_e, source, id, samples) => pushLiveText(source, id, samples))
+
+ipcMain.handle('prepare-transcriber', (event) => {
+  startLiveText(event.sender)
   spokenLanguage.clear()
   const exe = resolveWhisperServerPath()
   const name = loadConfig().selectedModels.find(n => fs.existsSync(modelFile(n)))

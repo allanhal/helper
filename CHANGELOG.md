@@ -6,6 +6,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [1.3.0] - 2027-01-01
+
+### Added
+
+- Live words on Apple Silicon now come from NVIDIA Nemotron 3.5 Streaming on the Neural Engine, about ten times faster per update. Whisper still writes the final text. The model (about 600 MB) is downloaded once; until then Whisper shows the live words
+
+### Fixed
+
+- Echo from the Mac's speakers is now recognised on real hardware, so lines are no longer repeated as "You"
+
 ## [1.2.1] - 2027-01-01
 
 ### Changed

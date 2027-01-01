@@ -1,6 +1,6 @@
 # Meeting Helper
 
-A macOS desktop app that captures microphone + system audio, transcribes locally with Whisper, and uses Ollama LLM for real-time Q&A detection. Your audio and transcripts never leave your machine — no cloud, no API keys. The app sends speed, error and hardware reports automatically; you can turn that off under Report.
+A macOS desktop app that captures microphone + system audio, transcribes locally with Whisper (plus NVIDIA Nemotron 3.5 Streaming through FluidAudio for live words on Apple Silicon), and uses Ollama LLM for real-time Q&A detection. Your audio and transcripts never leave your machine — no cloud, no API keys. The app sends speed, error and hardware reports automatically; you can turn that off under Report.
 
 ![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)
 ![CI](https://github.com/allanhal/helper/actions/workflows/ci.yml/badge.svg)

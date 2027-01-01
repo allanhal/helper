@@ -33,20 +33,21 @@ export function parseVmStat(text: string): number | null {
   return Math.round((anonymous - (pages('Pages purgeable') ?? 0) + wired + compressed) * page / MB)
 }
 
-/** Totals for the speech engine and Ollama. Other programs are never recorded. */
+/** Totals for the speech engines and Ollama. Other programs are never recorded. */
 export function parseProcesses(text: string) {
   const engine = { mb: 0, cpu: 0 }
   const ollama = { mb: 0, cpu: 0 }
+  const liveText = { mb: 0, cpu: 0 }
   for (const line of text.split('\n')) {
     const match = /^\s*(\d+)\s+([\d.]+)\s+(.+)$/.exec(line)
     if (!match) continue
     const name = match[3].split('/').pop()!.trim()
-    const target = /^whisper-(server|cli)$/.test(name) ? engine : /^ollama/i.test(name) ? ollama : null
+    const target = /^whisper-(server|cli)$/.test(name) ? engine : /^ollama/i.test(name) ? ollama : name === 'live-text' ? liveText : null
     if (!target) continue
     target.mb += Math.round(Number(match[1]) / 1024)
     target.cpu += Math.round(Number(match[2]))
   }
-  return { engine, ollama }
+  return { engine, ollama, liveText }
 }
 
 export async function takeSample() {
