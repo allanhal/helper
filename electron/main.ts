@@ -9,6 +9,17 @@ import http from 'http'
 import os from 'os'
 import { IPC_GET_DESKTOP_SOURCE_ID, IPC_TRANSCRIBE, IPC_SAVE_FILE } from './ipc-channels.js'
 import { logger } from './logger.js'
+import { isNativeAudioAvailable, playTestSound, startNativeAudio, stopNativeAudio } from './native-audio.js'
+import { prepareWhisperServer, stopWhisperServer, transcribeWithServer } from './whisper-server.js'
+import type { Language } from './whisper-result.js'
+import { isInvented, isSilent } from './whisper-result.js'
+import { liveTextStatus, onLiveTextStatus, phraseHeard, pushLiveText, pushMacAudio, startLiveText, stopLiveText } from './live-text.js'
+import {
+  askAssistant, assistantSettings, catchUpAssistant, downloadAssistant, forgetAssistantKey, prepareAssistant,
+  saveAssistantSettings, stopAssistant,
+} from './assistant.js'
+import { samplePerformance } from './performance-samples.js'
+import { buildReport, recordDraft, recordEvent, recordPhrase, sendFinalReport, setAutoReport } from './diagnostics.js'
 
 // Validate model name: alphanumeric plus common Ollama separators such as
 // dots, colons, dashes, underscores, and slashes for namespaced models.
@@ -220,6 +231,14 @@ function resolveWhisperCliPath(): string {
   return ''
 }
 
+// Ships next to whisper-cli on macOS; empty when unavailable (Windows uses whisper-cli).
+function resolveWhisperServerPath(): string {
+  if (process.platform === 'win32') return ''
+  const cli = resolveWhisperCliPath()
+  const server = cli && path.join(path.dirname(cli), 'whisper-server')
+  return server && fs.existsSync(server) ? server : ''
+}
+
 // Run whisper-cli directly with an absolute --model path so models can live outside
 // the app bundle (required for packaged/signed macOS apps where the bundle is read-only).
 function runWhisperCli(args: {
@@ -408,6 +427,12 @@ function createWindow() {
   mainWindow.on('closed', () => {
     mainWindow = null
     stopStatsInterval()
+    stopNativeAudio()
+  })
+
+  // A reloaded page has lost its recording state, so don't keep capturing for it.
+  mainWindow.webContents.on('did-start-navigation', (details) => {
+    if (details.isMainFrame && !details.isSameDocument) stopNativeAudio()
   })
 
   mainWindow.webContents.on('did-finish-load', () => {
@@ -674,8 +699,9 @@ app.whenReady().then(async () => {
   createWindow()
 
   // Request mic permission AFTER window exists so the dialog appears on top
-  // askForMediaAccess is macOS-only; Windows/Linux grant via OS-level prompts
-  if (process.platform === 'darwin') {
+  // askForMediaAccess is macOS-only; Windows/Linux grant via OS-level prompts.
+  // With native audio, the setup screen asks instead, when the user is ready for it.
+  if (process.platform === 'darwin' && !isNativeAudioAvailable()) {
     try {
       const granted = await systemPreferences.askForMediaAccess('microphone')
       logger.info('Microphone permission', { granted })
@@ -692,7 +718,21 @@ app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') app.quit()
 })
 
-app.on('before-quit', () => {
+let reportedBeforeQuit = false
+app.on('before-quit', (event) => {
+  if (!reportedBeforeQuit) {
+    reportedBeforeQuit = true
+    const sending = sendFinalReport()
+    if (sending) {
+      event.preventDefault()
+      void sending.finally(() => app.quit())
+      return
+    }
+  }
+  stopNativeAudio()
+  stopWhisperServer()
+  stopLiveText()
+  stopAssistant()
   if (ollamaProcess)     { ollamaProcess.kill();     ollamaProcess     = null }
   if (ollamaFastProcess) { ollamaFastProcess.kill(); ollamaFastProcess = null }
 })
@@ -710,6 +750,9 @@ ipcMain.handle('log', (_e, level: string, message: string, data?: unknown) => {
   else logger.info(`[renderer] ${safeMsg}`, data)
 })
 
+ipcMain.handle('report:preview', () => buildReport())
+ipcMain.handle('report:auto', (_e, on: unknown) => setAutoReport(on === true))
+
 ipcMain.handle('get-log-path', () => logger.getLogPath())
 
 // ---------------------------------------------------------------------------
@@ -723,6 +766,27 @@ ipcMain.handle('open-screen-recording-settings', () => {
     shell.openExternal('ms-settings:privacy-broadfilesystemaccess')
   }
 })
+
+const PRIVACY_PANES: Record<string, string> = {
+  mic: 'Privacy_Microphone',
+  system: 'Privacy_AudioCapture',
+}
+
+ipcMain.handle('open-audio-settings', (_e, source: string) => {
+  const pane = PRIVACY_PANES[source]
+  if (process.platform === 'darwin' && pane) {
+    shell.openExternal(`x-apple.systempreferences:com.apple.preference.security?${pane}`)
+  }
+})
+
+// ---------------------------------------------------------------------------
+// IPC: Native audio (macOS 14.2+)
+// ---------------------------------------------------------------------------
+
+ipcMain.handle('native-audio:available', () => isNativeAudioAvailable())
+ipcMain.handle('native-audio:start', (e) => startNativeAudio(e.sender))
+ipcMain.handle('native-audio:stop', () => stopNativeAudio())
+ipcMain.handle('native-audio:test-sound', () => playTestSound())
 
 ipcMain.handle('get-system-stats', () => getSystemStats())
 
@@ -863,7 +927,7 @@ ipcMain.handle('get-permission-status', () => {
 // WAV writer & transcript cleaner
 // ---------------------------------------------------------------------------
 
-function writeWav(filePath: string, samples: Float32Array, sampleRate: number) {
+function encodeWav(samples: Float32Array, sampleRate: number): Buffer<ArrayBuffer> {
   const buffer = Buffer.alloc(44 + samples.length * 2)
   buffer.write('RIFF', 0); buffer.writeUInt32LE(36 + samples.length * 2, 4)
   buffer.write('WAVE', 8); buffer.write('fmt ', 12); buffer.writeUInt32LE(16, 16)
@@ -875,7 +939,7 @@ function writeWav(filePath: string, samples: Float32Array, sampleRate: number) {
     const s = Math.max(-1, Math.min(1, samples[i]))
     buffer.writeInt16LE(s < 0 ? s * 0x8000 : s * 0x7fff, 44 + i * 2)
   }
-  fs.writeFileSync(filePath, buffer)
+  return buffer
 }
 
 function cleanTranscript(raw: string): string {
@@ -924,7 +988,76 @@ function resolveWhisperLanguage(): string {
 // IPC: Transcribe — parallel across all selected models, then merge
 // ---------------------------------------------------------------------------
 
-ipcMain.handle(IPC_TRANSCRIBE, async (_e, samples: Float32Array) => {
+// Per speaker, so one person's language doesn't sway how the other is heard
+const spokenLanguage = new Map<string, Language | null>()
+
+// Loads the model ahead of the first phrase. Also called on Record, in case it has stopped.
+ipcMain.on('live-text:push', (_e, source, id, samples, complete) => pushLiveText(source, id, samples, complete))
+ipcMain.on('live-text:mac-audio', (_e, recording, samples) => pushMacAudio(recording, samples))
+
+// Recording waits for this, so the first words are as fast and correct as the rest
+let whisperLoading = false
+const engineStatus = () => {
+  const live = liveTextStatus()
+  return { loading: whisperLoading || live.loading, done: live.loading ? live.done : 1 }
+}
+const sendEngineStatus = () => mainWindow?.webContents.send('engine-status', engineStatus())
+onLiveTextStatus(sendEngineStatus)
+
+ipcMain.handle('prepare-transcriber', (event) => {
+  startLiveText(event.sender)
+  spokenLanguage.clear()
+  const exe = resolveWhisperServerPath()
+  const name = loadConfig().selectedModels.find(n => fs.existsSync(modelFile(n)))
+  if (exe && name) {
+    whisperLoading = true
+    prepareWhisperServer(exe, modelFile(name))
+      .catch(err => logger.warn('Loading Whisper failed', err))
+      .finally(() => { whisperLoading = false; sendEngineStatus() })
+  }
+  return engineStatus()
+})
+
+ipcMain.handle('assistant:prepare', (event) => prepareAssistant(event.sender))
+ipcMain.handle('assistant:download', () => downloadAssistant())
+ipcMain.handle('assistant:ask', (_e, question, transcript) => askAssistant(question, transcript))
+ipcMain.handle('assistant:settings', () => assistantSettings())
+ipcMain.handle('assistant:save-settings', (_e, input) => saveAssistantSettings(input))
+ipcMain.handle('assistant:forget-key', (_e, provider) => forgetAssistantKey(provider))
+ipcMain.on('assistant:catch-up', (_e, transcript) => catchUpAssistant(transcript))
+
+// Only the loaded engine is fast enough for this; without it, text appears when a phrase ends.
+ipcMain.handle('transcribe-draft', async (_e, samples: Float32Array, source: unknown) => {
+  samplePerformance()
+  const exe = resolveWhisperServerPath()
+  const available = loadConfig().selectedModels.filter(n => fs.existsSync(modelFile(n)))
+  if (!exe || available.length !== 1) return ''
+  const started = Date.now()
+  try {
+    const wav = encodeWav(samples, TARGET_SAMPLE_RATE)
+    const speaker = typeof source === 'string' ? source : ''
+    const { text } = await transcribeWithServer(exe, modelFile(available[0]), wav, spokenLanguage.get(speaker) ?? null)
+    recordDraft(Date.now() - started)
+    return text
+  } catch (err) {
+    logger.warn('Draft failed', err)
+    return ''
+  }
+})
+
+ipcMain.handle(IPC_TRANSCRIBE, async (_e, samples: Float32Array, source: unknown, waited: unknown, id: unknown) => {
+  const speaker = typeof source === 'string' ? source : ''
+  samplePerformance()
+  const heard = await phraseHeard(id)
+  if (isSilent(heard)) {
+    logger.info('Skipped, no speech', { seconds: +(samples.length / TARGET_SAMPLE_RATE).toFixed(1), speech: heard?.speech })
+    return []
+  }
+  const phrase = {
+    source: speaker || 'mixed',
+    seconds: +(samples.length / TARGET_SAMPLE_RATE).toFixed(1),
+    waitedMs: typeof waited === 'number' ? Math.round(waited) : 0,
+  }
   const cfg = loadConfig()
   const now = Date.now()
 
@@ -943,6 +1076,31 @@ ipcMain.handle(IPC_TRANSCRIBE, async (_e, samples: Float32Array) => {
     return []
   }
 
+  const serverExe = resolveWhisperServerPath()
+  if (serverExe && activeModels.length === 1) {
+    const [name] = activeModels
+    try {
+      const wav = encodeWav(samples, TARGET_SAMPLE_RATE)
+      const result = await transcribeWithServer(serverExe, modelFile(name), wav, spokenLanguage.get(speaker) ?? null)
+      if (isInvented(result.text, heard)) {
+        logger.info('Skipped, invented words', { speech: heard?.speech })
+        return []
+      }
+      spokenLanguage.set(speaker, result.language)
+      logger.info('Transcribed', {
+        seconds: +(samples.length / TARGET_SAMPLE_RATE).toFixed(1), ms: Date.now() - now,
+        language: result.language, chars: result.text.length,
+      })
+      recordPhrase({
+        ...phrase, ms: Date.now() - now, engine: 'server', language: result.language, empty: !result.text,
+      })
+      return result.text ? [{ model: name, text: result.text, language: result.language ?? undefined, words: result.words }] : []
+    } catch (err) {
+      logger.warn('whisper-server failed, falling back to whisper-cli', err)
+      recordEvent('engine-fallback', err, 'error')
+    }
+  }
+
   // Write one WAV per model so concurrent reads don't conflict
   const tmpFiles = activeModels.map(name => ({
     name,
@@ -950,7 +1108,7 @@ ipcMain.handle(IPC_TRANSCRIBE, async (_e, samples: Float32Array) => {
   }))
 
   for (const { tmpPath } of tmpFiles) {
-    writeWav(tmpPath, samples, TARGET_SAMPLE_RATE)
+    fs.writeFileSync(tmpPath, encodeWav(samples, TARGET_SAMPLE_RATE))
   }
 
   // Use confirmed detected language to lock Whisper — prevents cross-language hallucinations
@@ -996,11 +1154,16 @@ ipcMain.handle(IPC_TRANSCRIBE, async (_e, samples: Float32Array) => {
       successful.push(r.value)
     } else if (r.status === 'rejected') {
       logger.error('Transcription error from model', r.reason)
+      recordEvent('transcription-failed', r.reason, 'error')
     }
   }
 
   logger.info('Parallel transcription results', successful.map(r => ({ model: r.name, chars: r.text.length })))
 
+  recordPhrase({
+    ...phrase, ms: Date.now() - now, engine: 'cli',
+    language: successful[0]?.language ?? null, empty: successful.length === 0,
+  })
   if (successful.length === 0) return []
 
   const output = successful.map(r => ({ model: r.name, text: r.text, language: r.language }))

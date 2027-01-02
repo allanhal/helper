@@ -4,6 +4,7 @@ directories:
   output: release
   buildResources: build
 afterPack: build/afterPack.cjs
+afterAllArtifactBuild: build/verify-dmg.cjs
 publish:
   provider: github
   owner: allanhal
@@ -119,16 +120,26 @@ mac:
       arch: arm64
   category: public.app-category.utilities
   type: development
+  sign: build/sign-mac.cjs
   entitlements: build/entitlements.mac.plist
   entitlementsInherit: build/entitlements.mac.plist
   extendInfo:
     NSMicrophoneUsageDescription: "Meeting Helper listens to your microphone to transcribe speech."
     NSScreenCaptureUsageDescription: "Meeting Helper captures system audio output to transcribe what plays on your speakers."
-    NSSystemAudioRecordingUsageDescription: "Meeting Helper records system audio to transcribe what plays on your speakers."
+    NSAudioCaptureUsageDescription: "Meeting Helper records system audio to transcribe what plays on your speakers."
   # whisper.cpp binary + dylibs bundled as extraResources (outside asar entirely)
   extraResources:
+    - from: "native/audio-helper/build/audio-helper"
+      to: "audio-helper"
+    - from: "native/live-text/build/live-text"
+      to: "live-text"
+    - from: "native/assistant/build"
+      to: "assistant"
+      filter: ["llama-server", "*.dylib", "LICENSE"]
     - from: "node_modules/nodejs-whisper/cpp/whisper.cpp/build/bin/whisper-cli"
       to: "whisper/whisper-cli"
+    - from: "node_modules/nodejs-whisper/cpp/whisper.cpp/build/bin/whisper-server"
+      to: "whisper/whisper-server"
     - from: "node_modules/nodejs-whisper/cpp/whisper.cpp/build/bin/ggml-metal.metal"
       to: "whisper/ggml-metal.metal"
     - from: "node_modules/nodejs-whisper/cpp/whisper.cpp/build/bin/ggml-common.h"

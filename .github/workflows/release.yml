@@ -26,6 +26,9 @@ jobs:
       - name: Build
         run: pnpm build
 
+      - name: Build Whisper
+        run: pnpm build:whisper
+
       - name: Package DMG
         run: pnpm exec electron-builder --mac --publish never
 
@@ -82,4 +85,7 @@ jobs:
         with:
           draft: false
           generate_release_notes: false
+          # Keep a DMG uploaded from a Mac with the signing certificate: CI can only sign
+          # ad-hoc, which makes macOS forget permissions after every update.
+          overwrite_files: false
           files: artifacts/*

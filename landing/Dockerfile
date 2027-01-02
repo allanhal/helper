@@ -21,6 +21,9 @@ ENV HOSTNAME=0.0.0.0
 COPY --from=build --chown=node:node /app/.next/standalone ./
 COPY --from=build --chown=node:node /app/.next/static ./.next/static
 COPY --from=build --chown=node:node /app/public ./public
+# Diagnostics reports; the named volume inherits this ownership
+ENV REPORTS_DIR=/data/reports
+RUN mkdir -p /data/reports && chown -R node:node /data
 USER node
 EXPOSE 3000
 CMD ["node", "server.js"]

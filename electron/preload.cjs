@@ -5,11 +5,54 @@ contextBridge.exposeInMainWorld('electronAPI', {
   platform: process.platform,
   // Audio
   getDesktopSourceId: () => ipcRenderer.invoke('get-desktop-source-id'),
-  transcribe: (samples) => ipcRenderer.invoke('transcribe', samples),
+  prepareTranscriber: () => ipcRenderer.invoke('prepare-transcriber'),
+  pushLiveText: (source, id, samples, complete) => ipcRenderer.send('live-text:push', source, id, samples, complete),
+  pushMacAudio: (recording, samples) => ipcRenderer.send('live-text:mac-audio', recording, samples),
+  onLiveSpeakers: (cb) => {
+    const handler = (_e, update) => cb(update)
+    ipcRenderer.on('live-speakers', handler)
+    return () => ipcRenderer.removeListener('live-speakers', handler)
+  },
+  onEngineStatus: (cb) => {
+    const handler = (_e, status) => cb(status)
+    ipcRenderer.on('engine-status', handler)
+    return () => ipcRenderer.removeListener('engine-status', handler)
+  },
+  onLiveText: (cb) => {
+    const handler = (_e, update) => cb(update)
+    ipcRenderer.on('live-text', handler)
+    return () => ipcRenderer.removeListener('live-text', handler)
+  },
+  onLiveTextReady: (cb) => {
+    const handler = (_e, ready) => cb(ready)
+    ipcRenderer.on('live-text-ready', handler)
+    return () => ipcRenderer.removeListener('live-text-ready', handler)
+  },
+  transcribeDraft: (samples, source) => ipcRenderer.invoke('transcribe-draft', samples, source),
+  transcribe: (samples, source, waitedMs, id) => ipcRenderer.invoke('transcribe', samples, source, waitedMs, id),
   mergeTranscripts: (results) => ipcRenderer.invoke('merge-transcripts', results),
   saveFile: (content) => ipcRenderer.invoke('save-file', content),
   openScreenRecordingSettings: () => ipcRenderer.invoke('open-screen-recording-settings'),
   getPermissionStatus: () => ipcRenderer.invoke('get-permission-status'),
+  // Native audio (macOS 14.2+)
+  nativeAudioAvailable: () => ipcRenderer.invoke('native-audio:available'),
+  startNativeAudio: () => ipcRenderer.invoke('native-audio:start'),
+  stopNativeAudio: () => ipcRenderer.invoke('native-audio:stop'),
+  playTestSound: () => ipcRenderer.invoke('native-audio:test-sound'),
+  openAudioSettings: (source) => ipcRenderer.invoke('open-audio-settings', source),
+  onNativeAudioFrame: (cb) => {
+    const handler = (_e, frame) => cb(frame)
+    ipcRenderer.on('native-audio-frame', handler)
+    return () => ipcRenderer.removeListener('native-audio-frame', handler)
+  },
+  onNativeAudioStatus: (cb) => {
+    const handler = (_e, status) => cb(status)
+    ipcRenderer.on('native-audio-status', handler)
+    return () => ipcRenderer.removeListener('native-audio-status', handler)
+  },
+  // Diagnostics reports
+  previewReport: () => ipcRenderer.invoke('report:preview'),
+  setAutoReport: (on) => ipcRenderer.invoke('report:auto', on),
   // Logging
   log: (level, message, data) => ipcRenderer.invoke('log', level, message, data),
   getLogPath: () => ipcRenderer.invoke('get-log-path'),
@@ -55,6 +98,20 @@ contextBridge.exposeInMainWorld('electronAPI', {
     ipcRenderer.on('merge-done', handler)
     return () => ipcRenderer.removeListener('merge-done', handler)
   },
+  // Questions about the conversation
+  prepareAssistant: () => ipcRenderer.invoke('assistant:prepare'),
+  downloadAssistant: () => ipcRenderer.invoke('assistant:download'),
+  askAssistant: (question, transcript) => ipcRenderer.invoke('assistant:ask', question, transcript),
+  getAssistantSettings: () => ipcRenderer.invoke('assistant:settings'),
+  saveAssistantSettings: (input) => ipcRenderer.invoke('assistant:save-settings', input),
+  forgetAssistantKey: (provider) => ipcRenderer.invoke('assistant:forget-key', provider),
+  catchUpAssistant: (transcript) => ipcRenderer.send('assistant:catch-up', transcript),
+  onAssistantStatus: (cb) => {
+    const handler = (_e, status) => cb(status)
+    ipcRenderer.on('assistant-status', handler)
+    return () => ipcRenderer.removeListener('assistant-status', handler)
+  },
+
   // Live Understanding
   startUnderstandingSession: (model) => ipcRenderer.invoke('start-understanding-session', model),
   stopUnderstandingSession: () => ipcRenderer.invoke('stop-understanding-session'),

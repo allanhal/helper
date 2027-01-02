@@ -4,6 +4,56 @@ declare global {
     model: string
     text: string
     language?: string
+    /** [text, start ms, end ms], when known */
+    words?: Array<[string, number, number]>
+  }
+
+  interface AssistantStatus {
+    state: 'unsupported' | 'missing' | 'downloading' | 'loading' | 'ready' | 'failed'
+    /** Share downloaded, 0 to 1 */
+    done: number
+    provider: AssistantProvider
+  }
+
+  type CloudProvider = 'claude' | 'openai'
+  type AssistantProvider = 'local' | CloudProvider
+  type CloudError = 'key' | 'credit' | 'limit' | 'model' | 'offline' | 'rejected' | 'failed'
+  type SettingsProblem = CloudError | 'endpoint' | 'missing-key' | 'storage'
+
+  interface AssistantSettings {
+    provider: AssistantProvider
+    localSupported: boolean
+    claude: { endpoint: string; model: string; hasKey: boolean }
+    openai: { endpoint: string; model: string; hasKey: boolean }
+  }
+
+  interface AssistantAnswer {
+    /** For promises the quotes are the answer, and text is empty */
+    kind: 'answer' | 'promises'
+    text: string
+    /** Transcript lines it is based on */
+    quotes: string[]
+  }
+
+  /** Recording waits while the speech models load */
+  interface EngineStatus {
+    loading: boolean
+    /** Share downloaded, 0 to 1 */
+    done: number
+  }
+
+  type AudioSource = 'system' | 'mic'
+
+  interface NativeAudioStatus {
+    system: boolean
+    mic: boolean
+    errors: Partial<Record<AudioSource, string>>
+  }
+
+  interface NativeAudioFrame {
+    source: AudioSource
+    /** 16 kHz mono Int16 LE */
+    pcm: Uint8Array
   }
 
   interface ModelInfo {
@@ -107,11 +157,33 @@ declare global {
     platform: string
     // Audio
     getDesktopSourceId: () => Promise<string | null>
-    transcribe: (samples: Float32Array) => Promise<TranscribeResult[]>
+    prepareTranscriber: () => Promise<EngineStatus>
+    onEngineStatus: (cb: (status: EngineStatus) => void) => () => void
+    /** Newest sound of a phrase being spoken; a new id starts a new phrase, `complete` ends it */
+    pushLiveText: (source: AudioSource | undefined, id: number, samples: Float32Array, complete?: boolean) => void
+    /** The Mac's audio without gaps, for telling speakers apart */
+    pushMacAudio: (recording: number, samples: Float32Array) => void
+    onLiveSpeakers: (cb: (update: { recording: number; until: number; turns: Array<[number, number, number]> }) => void) => () => void
+    onLiveText: (cb: (update: { source: AudioSource | 'mixed'; id: number; text: string }) => void) => () => void
+    onLiveTextReady: (cb: (ready: boolean) => void) => () => void
+    /** Text so far of a phrase still being spoken; empty when unavailable */
+    transcribeDraft: (samples: Float32Array, source?: AudioSource) => Promise<string>
+    transcribe: (samples: Float32Array, source?: AudioSource, waitedMs?: number, id?: number) => Promise<TranscribeResult[]>
     mergeTranscripts: (results: TranscribeResult[]) => Promise<{ ok: boolean; reason?: string }>
     saveFile: (content: string) => Promise<boolean>
     openScreenRecordingSettings: () => Promise<void>
     getPermissionStatus: () => Promise<{ mic: string; screen: string }>
+    // Native audio (macOS 14.2+)
+    nativeAudioAvailable: () => Promise<boolean>
+    startNativeAudio: () => Promise<NativeAudioStatus>
+    stopNativeAudio: () => Promise<void>
+    playTestSound: () => Promise<void>
+    openAudioSettings: (source: AudioSource) => Promise<void>
+    onNativeAudioFrame: (cb: (frame: NativeAudioFrame) => void) => () => void
+    onNativeAudioStatus: (cb: (status: NativeAudioStatus) => void) => () => void
+    // Diagnostics reports
+    previewReport: () => Promise<unknown>
+    setAutoReport: (on: boolean) => Promise<void>
     // Logging
     log: (level: 'info' | 'warn' | 'error', message: string, data?: unknown) => Promise<void>
     getLogPath: () => Promise<string>
@@ -136,6 +208,18 @@ declare global {
     onModelDownloadComplete: (cb: (p: ModelDownloadComplete) => void) => () => void
     onMergeChunk: (cb: (text: string) => void) => () => void
     onMergeDone: (cb: (result: { ok: boolean; reason?: string }) => void) => () => void
+    // Questions about the conversation
+    prepareAssistant: () => Promise<AssistantStatus>
+    downloadAssistant: () => Promise<void>
+    askAssistant: (question: string, transcript: string) => Promise<AssistantAnswer | { error: CloudError } | null>
+    getAssistantSettings: () => Promise<AssistantSettings>
+    /** Tries the key first. An empty key keeps the saved one. Resolves to what is wrong, or null. */
+    saveAssistantSettings: (input: { provider: AssistantProvider; endpoint?: string; model?: string; key?: string }) => Promise<SettingsProblem | null>
+    forgetAssistantKey: (provider: CloudProvider) => Promise<AssistantSettings>
+    /** Lets the model read new lines ahead of the next question */
+    catchUpAssistant: (transcript: string) => void
+    onAssistantStatus: (cb: (status: AssistantStatus) => void) => () => void
+
     // Live Understanding
     startUnderstandingSession: (model?: string) => Promise<{ ok: boolean }>
     stopUnderstandingSession: () => Promise<{ ok: boolean }>

@@ -1,6 +1,6 @@
 import { useState, useMemo, useCallback, useEffect, useRef } from 'react'
-import { useAudioCapture } from './hooks/useAudioCapture'
-import { useTranscription } from './hooks/useTranscription'
+import { useAudioCapture, type PhraseTime } from './hooks/useAudioCapture'
+import { useTranscription, type Draft } from './hooks/useTranscription'
 import { useModels } from './hooks/useModels'
 import { useSystemStats } from './hooks/useSystemStats'
 import { useUnderstanding } from './hooks/useUnderstanding'
@@ -9,17 +9,31 @@ import { useStorage } from './hooks/useStorage'
 import { Toolbar } from './components/Toolbar'
 import { TranscriptColumns } from './components/TranscriptColumns'
 import { AudioMeter } from './components/AudioMeter'
+import { AssistantSettingsDialog } from './components/AssistantSettingsDialog'
+import { PROVIDER_NAMES } from './utils/providers'
+import { AskPanel } from './components/AskPanel'
 import { UnderstandingPanel } from './components/UnderstandingPanel'
 import { HistoryPanel } from './components/HistoryPanel'
 import { OllamaManager } from './components/OllamaManager'
 import { FirstRunDownload } from './components/FirstRunDownload'
+import { ReportPanel } from './components/ReportPanel'
+import { AudioSetup } from './components/AudioSetup'
+import { createSpeakerTimeline } from './utils/speakers'
 import { useI18n } from './i18n'
 import './index.css'
 
 function App() {
   const [firstRunNeeded, setFirstRunNeeded] = useState<boolean | null>(null)
   const [firstRunModel, setFirstRunModel] = useState<string>('large-v3-turbo')
+  const [nativeAudio, setNativeAudio] = useState<boolean | null>(null)
+  const [setupDone, setSetupDone] = useStorage<boolean>('helper-audio-setup-done', false)
+  const showSetup = nativeAudio === true && !setupDone
 
+  useEffect(() => {
+    window.electronAPI.nativeAudioAvailable().then(setNativeAudio).catch(() => setNativeAudio(false))
+  }, [])
+
+  // Runs again after audio setup: the download may have finished while that was on screen
   useEffect(() => {
     window.electronAPI.ensureDefaultModel().then((res) => {
       setFirstRunModel(res.model)
@@ -29,9 +43,13 @@ function App() {
       // and can retry instead of silently skipping to a broken main app
       setFirstRunNeeded(true)
     })
-  }, [])
+  }, [showSetup])
 
-  if (firstRunNeeded === null) {
+  if (showSetup) {
+    return <AudioSetup onDone={() => setSetupDone(true)} />
+  }
+
+  if (firstRunNeeded === null || nativeAudio === null) {
     return (
       <div className="h-screen flex items-center justify-center" style={{ backgroundColor: 'var(--bg-primary)', color: 'var(--text-primary)' }}>
         <span>Loading...</span>
@@ -43,10 +61,20 @@ function App() {
     return <FirstRunDownload model={firstRunModel} onDone={() => setFirstRunNeeded(false)} />
   }
 
-  return <MainApp />
+  return (
+    <MainApp
+      nativeAudio={nativeAudio}
+      onAudioTest={() => setSetupDone(false)}
+    />
+  )
 }
 
-function MainApp() {
+interface MainAppProps {
+  nativeAudio: boolean
+  onAudioTest: () => void
+}
+
+function MainApp({ nativeAudio, onAudioTest }: MainAppProps) {
   const { s } = useI18n()
 
   const [fontSize, setFontSize] = useStorage<number>('helper-font-size', 13)
@@ -87,6 +115,9 @@ function MainApp() {
   const [transcripts, setTranscripts] = useState<Record<string, string>>({})
   const [mergeError, setMergeError] = useState<string | null>(null)
   const [detectedLanguage, setDetectedLanguage] = useState<string | null>(null)
+  const [showReport, setShowReport] = useState(false)
+  const [autoReport, setAutoReport] = useStorage<boolean>('helper-auto-report', true)
+  const reportRef = useRef<HTMLDivElement | null>(null)
   const [showHistory, setShowHistory] = useState(false)
   const [showModelPicker, setShowModelPicker] = useState(false)
   const [showOllamaPicker, setShowOllamaPicker] = useState(false)
@@ -134,27 +165,66 @@ function MainApp() {
     })
   }, [setFontSize])
 
-  const { enqueueChunk, cancelTranscription, isTranscribing, error: transcriptionError } = useTranscription()
+  const { enqueueChunk, cancelTranscription, updateDrafts, dropDraft, drafts, isTranscribing, error: transcriptionError } = useTranscription()
 
-  const handleNewChunk = useCallback((chunk: Float32Array) => {
+  const isRecordingRef = useRef(false)
+  const [speakers] = useState(() => createSpeakerTimeline(
+    (recording, samples) => window.electronAPI.pushMacAudio(recording, samples),
+  ))
+  const [engine, setEngine] = useState<EngineStatus>({ loading: true, done: 1 })
+  useEffect(() => {
+    const unsubs = [
+      window.electronAPI.onLiveTextReady(speakers.setReady),
+      window.electronAPI.onLiveSpeakers(speakers.add),
+      window.electronAPI.onEngineStatus(setEngine),
+    ]
+    return () => unsubs.forEach((unsub) => unsub())
+  }, [speakers])
+
+  const [assistant, setAssistant] = useState<AssistantStatus>({ state: 'unsupported', done: 0, provider: 'local' })
+  const [showAssistantSettings, setShowAssistantSettings] = useState(false)
+  useEffect(() => {
+    const unsub = window.electronAPI.onAssistantStatus(setAssistant)
+    window.electronAPI.prepareAssistant().then(setAssistant).catch(console.error)
+    return unsub
+  }, [])
+  const conversation = transcripts.merged || Object.values(transcripts)[0] || ''
+  useEffect(() => {
+    if (isRecordingRef.current) window.electronAPI.catchUpAssistant(conversation)
+  }, [conversation])
+  // Starts the questions over when the conversation is cleared
+  const [conversationId, setConversationId] = useState(0)
+
+  const labelFor = useCallback((source: AudioSource | undefined, person: number | null) => {
+    if (!source) return ''
+    if (source === 'mic') return `${s.label_you}: `
+    return `${person ? s.label_person(person) : s.label_others}: `
+  }, [s])
+
+  const draftLabel = useCallback((d: Draft) =>
+    labelFor(d.source, d.source === 'system' ? speakers.personFor(d.id) : null), [labelFor, speakers])
+
+  const handleNewChunk = useCallback((chunk: Float32Array, source: AudioSource | undefined, id: number, time: PhraseTime) => {
     lastChunkRef.current = chunk
+    if (source === 'system') speakers.note(id, time.startMs, time.endMs)
     // Run whisper.cpp models via existing transcribe pipeline
-    enqueueChunk(chunk, (results) => {
+    enqueueChunk(chunk, async (results) => {
+      if (source === 'system' && results.length > 0) await speakers.settled(id)
+      const linesOf = (r: TranscribeResult) => {
+        const lines = source === 'system' ? speakers.split(id, r.text, r.words ?? []) : [{ person: null, text: r.text }]
+        return lines.map((l) => labelFor(source, l.person) + l.text)
+      }
+      const added = results.map((r) => ({ model: r.model, text: linesOf(r).join('\n') }))
       setTranscripts((prev) => {
         const next = { ...prev }
-        for (const r of results) {
-          next[r.model] = (next[r.model] ? next[r.model] + '\n' : '') + r.text
-        }
+        for (const r of added) next[r.model] = (next[r.model] ? next[r.model] + '\n' : '') + r.text
         return next
       })
       const lang = results.find((r) => r.language)?.language
       if (lang) setDetectedLanguage(lang)
-      if (understandingActive && results.length > 0) {
-        const text = results[0].text.trim()
-        if (text) pushTranscriptChunk(text)
-      }
-    })
-  }, [enqueueChunk, understandingActive, pushTranscriptChunk])
+      if (understandingActive && results[0]?.text.trim()) pushTranscriptChunk(added[0].text)
+    }, source, id)
+  }, [enqueueChunk, understandingActive, pushTranscriptChunk, labelFor, speakers])
 
   const handleMerge = useCallback(async (results: TranscribeResult[]) => {
     setMergeError(null)
@@ -163,9 +233,32 @@ function MainApp() {
   }, [])
 
   const {
-    start, stop, isRecording, error: captureError,
-    audioLevel, micMuted, speakerMuted, toggleMicMute, toggleSpeakerMute,
-  } = useAudioCapture(handleNewChunk)
+    start, stop, peekPhrases, isRecording, error: captureError,
+    nativeStatus, audioLevel, micMuted, speakerMuted, toggleMicMute, toggleSpeakerMute,
+  } = useAudioCapture(handleNewChunk, dropDraft, speakers.push)
+
+  useEffect(() => {
+    if (!isRecording) return
+    const timer = setInterval(() => {
+      const phrases = peekPhrases()
+      for (const p of phrases) if (p.source === 'system') speakers.note(p.id, p.startMs, null)
+      updateDrafts(phrases)
+    }, 50)
+    return () => clearInterval(timer)
+  }, [isRecording, updateDrafts, peekPhrases, speakers])
+
+  useEffect(() => { isRecordingRef.current = isRecording }, [isRecording])
+
+  useEffect(() => { window.electronAPI.setAutoReport(autoReport).catch(console.error) }, [autoReport])
+
+  useEffect(() => {
+    if (!showReport) return
+    const close = (event: MouseEvent) => {
+      if (!reportRef.current?.contains(event.target as Node | null)) setShowReport(false)
+    }
+    document.addEventListener('click', close, { capture: true })
+    return () => document.removeEventListener('click', close, { capture: true })
+  }, [showReport])
 
   // Pause/resume LLM threads based on recording state
   useEffect(() => {
@@ -177,15 +270,24 @@ function MainApp() {
     }
   }, [isRecording, understandingActive])
 
+  // Load the speech models as soon as the app opens; recording waits for them
+  useEffect(() => {
+    window.electronAPI.prepareTranscriber().then(setEngine).catch(() => setEngine({ loading: false, done: 1 }))
+  }, [])
+
   const handleStart = useCallback(async () => {
+    window.electronAPI.prepareTranscriber().catch(console.error)
     try { await start() } catch { /* surfaced via captureError */ }
   }, [start])
 
   const handleClear = useCallback(() => {
     setTranscripts({})
+    speakers.reset()
+    setConversationId((id) => id + 1)
     setDetectedLanguage(null)
+    cancelTranscription()
     clearUnderstanding()
-  }, [clearUnderstanding])
+  }, [clearUnderstanding, cancelTranscription, speakers])
 
   const handleSave = useCallback(async () => {
     const values = Object.values(transcripts)
@@ -215,12 +317,12 @@ function MainApp() {
         status={status}
         errorMessage={activeError}
         onStart={handleStart}
-        onStop={() => { stop(); cancelTranscription() }}
+        onStop={stop}
         onClear={handleClear}
         onSave={handleSave}
         onToggleHistory={() => setShowHistory((v) => !v)}
         historyOpen={showHistory}
-        disabled={!isModelReady}
+        disabled={!isModelReady || (engine.loading && !isRecording)}
         fontSize={fontSize}
         onFontSizeDecrease={() => handleFontSizeChange(-1)}
         onFontSizeReset={() => handleFontSizeChange(0)}
@@ -288,6 +390,15 @@ function MainApp() {
         </div>
 
         <AudioMeter level={audioLevel} isActive={isRecording} wide />
+        {nativeAudio && !isRecording && (
+          <button
+            onClick={onAudioTest}
+            className="text-xs flex-shrink-0 transition-opacity hover:opacity-70"
+            style={{ color: 'var(--text-secondary)' }}
+          >
+            {s.btn_audio_test}
+          </button>
+        )}
         <div className="flex-1" />
 
         <div className="flex items-center gap-2 flex-shrink-0 pl-2">
@@ -313,6 +424,18 @@ function MainApp() {
             </span>
           )}
 
+          <button
+            onClick={() => setShowAssistantSettings(true)}
+            title={s.ai_title}
+            className="text-xs px-2 py-0.5 rounded-full transition-opacity hover:opacity-70"
+            style={{
+              color: assistant.provider === 'local' ? 'var(--text-secondary)' : 'var(--color-warning)',
+              backgroundColor: 'var(--bg-tertiary)', border: '1px solid var(--border-color)',
+            }}
+          >
+            {assistant.provider === 'local' ? s.ai_local : PROVIDER_NAMES[assistant.provider]}
+          </button>
+
           <div className="relative" ref={ollamaPickerRef}>
             <button
               onClick={(e) => { e.stopPropagation(); setShowModelPicker(false); setShowOllamaPicker((v) => !v) }}
@@ -333,6 +456,18 @@ function MainApp() {
             )}
           </div>
 
+          <div className="relative" ref={reportRef}>
+            <button
+              onClick={() => setShowReport((v) => !v)}
+              aria-expanded={showReport}
+              className="text-xs transition-opacity hover:opacity-70"
+              style={{ color: 'var(--text-secondary)' }}
+            >
+              {s.btn_report}
+            </button>
+            {showReport && <ReportPanel auto={autoReport} onAutoChange={setAutoReport} />}
+          </div>
+
           {systemStats && (
             <span className="text-xs" style={{ color: 'var(--text-tertiary)' }}>
               {s.label_gb_free(String(Math.round(systemStats.freeMb / 1024 * 10) / 10))}
@@ -342,15 +477,45 @@ function MainApp() {
         </div>
       </div>
 
+      {showAssistantSettings && <AssistantSettingsDialog onClose={() => setShowAssistantSettings(false)} />}
+
+      {engine.loading && !isRecording && (
+        <div
+          role="status"
+          className="px-4 py-1.5 text-xs border-b"
+          style={{ borderColor: 'var(--border-color)', color: 'var(--text-secondary)' }}
+        >
+          {s.msg_preparing(Math.round(engine.done * 100))}
+        </div>
+      )}
+
+      {isRecording && nativeStatus && (!nativeStatus.mic || !nativeStatus.system) && (
+        <div
+          role="alert"
+          className="px-4 py-1.5 text-xs border-b"
+          style={{ borderColor: 'var(--border-color)', color: 'var(--color-warning)' }}
+        >
+          {[!nativeStatus.mic && s.warn_mic_off, !nativeStatus.system && s.warn_system_off].filter(Boolean).join(' ')}
+        </div>
+      )}
+
       <div className="flex-1 overflow-hidden flex">
         <div style={{ width: understandingWidth, flexShrink: 0, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
-          <UnderstandingPanel
-            questionContext={questionContext}
-            answerContext={answerContext}
-            threadStatuses={threadStatuses}
-            liveCharsOffset={liveCharsOffset}
-            isActive={understandingActive}
-          />
+          {assistant.state !== 'unsupported' && (
+            <AskPanel key={conversationId} status={assistant} transcript={conversation} onConfigure={() => setShowAssistantSettings(true)} />
+          )}
+          {/* Automatic answers need Ollama */}
+          {(assistant.state === 'unsupported' || ollamaModels.length > 0) && (
+            <div className="flex-1 min-h-0">
+              <UnderstandingPanel
+                questionContext={questionContext}
+                answerContext={answerContext}
+                threadStatuses={threadStatuses}
+                liveCharsOffset={liveCharsOffset}
+                isActive={understandingActive}
+              />
+            </div>
+          )}
         </div>
         {/* Draggable resize divider */}
         <div
@@ -360,6 +525,8 @@ function MainApp() {
         />
         <TranscriptColumns
           transcripts={transcripts}
+          drafts={Object.values(drafts)}
+          draftLabel={draftLabel}
           selectedModels={selectedModels}
           onMerge={handleMerge}
           onChangeTranscripts={setTranscripts}

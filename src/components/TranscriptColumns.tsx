@@ -1,8 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useI18n } from '../i18n'
+import type { Draft } from '../hooks/useTranscription'
 
 interface TranscriptColumnsProps {
   transcripts: Record<string, string>
+  /** Phrases still being spoken */
+  drafts: Draft[]
+  /** Name of whoever is saying a draft */
+  draftLabel: (draft: Draft) => string
   selectedModels: ModelState[]
   onMerge: (results: TranscribeResult[]) => Promise<void>
   onChangeTranscripts: (t: Record<string, string>) => void
@@ -10,7 +15,7 @@ interface TranscriptColumnsProps {
   flex?: number
 }
 
-export function TranscriptColumns({ transcripts, selectedModels, onMerge, onChangeTranscripts, mergeError, flex }: TranscriptColumnsProps) {
+export function TranscriptColumns({ transcripts, drafts, draftLabel, selectedModels, onMerge, onChangeTranscripts, mergeError, flex }: TranscriptColumnsProps) {
   const { s } = useI18n()
   const popularOllamaModels = [
     { name: 'llama3.2',       label: 'Llama 3.2',      sizeMb: 2000, desc: s.popular_model_desc_llama32 },
@@ -353,6 +358,8 @@ export function TranscriptColumns({ transcripts, selectedModels, onMerge, onChan
               )}
               <AutoScrollTextarea
                 value={text}
+                drafts={key === 'merged' ? [] : drafts}
+                draftLabel={draftLabel}
                 onChange={(e) => onChangeTranscripts({ ...transcripts, [key]: e.target.value })}
                 placeholder={key === 'merged' ? s.placeholder_generating : s.placeholder_transcription(label)}
               />
@@ -375,14 +382,18 @@ export function TranscriptColumns({ transcripts, selectedModels, onMerge, onChan
 
 function AutoScrollTextarea({
   value,
+  drafts,
+  draftLabel,
   onChange,
   placeholder,
 }: {
   value: string
+  drafts: Draft[]
+  draftLabel: (draft: Draft) => string
   onChange: (e: React.ChangeEvent<HTMLTextAreaElement>) => void
   placeholder: string
 }) {
-  const ref = useRef<HTMLTextAreaElement>(null)
+  const ref = useRef<HTMLDivElement>(null)
   const userScrolledUp = useRef(false)
 
   // Detect manual scroll up
@@ -397,16 +408,24 @@ function AutoScrollTextarea({
     if (userScrolledUp.current) return
     const el = ref.current
     if (el) el.scrollTop = el.scrollHeight
-  }, [value])
+  }, [value, drafts])
 
   return (
-    <textarea
+    <div
       ref={ref}
+      onScroll={handleScroll}
+      className="flex-1 overflow-y-auto flex flex-col leading-relaxed"
+      style={{ backgroundColor: 'var(--bg-primary)', fontSize: 'var(--fs)' }}
+    >
+    <textarea
       value={value}
       onChange={onChange}
-      onScroll={handleScroll}
-      className="flex-1 w-full resize-none outline-none px-4 py-3 leading-relaxed"
+      className="w-full flex-shrink-0 resize-none outline-none px-4 pt-3 leading-relaxed overflow-hidden"
       style={{
+        // Grows with the text so the live words follow right after it
+        fieldSizing: 'content',
+        flexGrow: drafts.length > 0 ? 0 : 1,
+        display: !value && drafts.length > 0 ? 'none' : undefined,
         backgroundColor: 'var(--bg-primary)',
         color: 'var(--text-primary)',
         fontFamily: 'inherit',
@@ -415,5 +434,13 @@ function AutoScrollTextarea({
       spellCheck={false}
       placeholder={placeholder}
     />
+      <div className="px-4 pb-3" data-testid="live-draft" style={{ color: 'var(--text-secondary)' }}>
+        {drafts.map((d) => (
+          <p key={d.source ?? 'mixed'} className={value ? '' : 'first:pt-3'}>
+            {draftLabel(d)}{d.text}…
+          </p>
+        ))}
+      </div>
+    </div>
   )
 }

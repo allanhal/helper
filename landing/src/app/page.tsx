@@ -7,10 +7,10 @@ const t = {
   en: {
     nav_download: "Download",
     nav_github: "GitHub",
-    hero_badge: "v1.0.30 — FREE",
+    hero_badge: "v1.6.0 — FREE",
     hero_title_1: "Your meetings, understood by AI.",
     hero_title_2: "Locally.",
-    hero_sub: "Real-time transcription and AI analysis running entirely on your computer. No cloud. No subscriptions. Your conversations stay yours.",
+    hero_sub: "Real-time transcription and AI analysis running on your computer. No subscriptions. Your conversations stay yours, unless you choose to use Claude or OpenAI with your own key.",
     download_mac: "Download for macOS",
     download_win: "Download for Windows (pre-alpha)",
 
@@ -19,12 +19,12 @@ const t = {
     f1_desc: "Local Whisper-powered speech-to-text. Every word captured as it happens.",
     f2_title: "AI Analysis",
     f2_desc: "Question and answer detection from your meetings.",
-    f3_title: "100% Private",
-    f3_desc: "No cloud, no API calls. All data stays on your machine.",
+    f3_title: "Private by Default",
+    f3_desc: "Local by default. Audio never leaves your machine, and text only does if you turn on Claude or OpenAI for your questions. Speed and hardware reports can be turned off.",
     f4_title: "Multi-language",
     f4_desc: "Auto-detects spoken language. Works with Portuguese, English, Spanish, and more.",
     setup_title: "Getting Started",
-    step1_title: "1. Install Ollama",
+    step1_title: "1. Install Ollama (optional on Mac)",
     step1_desc: "Download and install",
     step1_link: "Ollama.dmg",
     step1_after: ". This runs the AI models locally on your Mac.",
@@ -32,7 +32,7 @@ const t = {
     step2_desc: "Open Terminal and run:",
     step2_note: "First request after launch takes ~5-15s to load the model into memory (warmup). After that, responses are fast.",
     step3_title: "3. Download & open Meeting Helper",
-    step3_desc: "Download the .dmg, drag Meeting Helper to Applications, and open it.",
+    step3_desc: "Download the .dmg, drag Meeting Helper to Applications, and open it. The first time, macOS blocks it: click Open Anyway in System Settings → Privacy & Security.",
     step4_title: "4. Grant permissions",
     step4_desc_1: "macOS will ask for audio permissions. Go to",
     step4_desc_2: "System Settings → Privacy & Security → Screen & System Audio Recording",
@@ -44,9 +44,9 @@ const t = {
     download_title: "Download Meeting Helper",
     download_sub: "Free and private. macOS and Windows (pre-alpha).",
     req_title: "Requirements",
-    req_macos: "macOS 12+ / Windows 10+",
+    req_macos: "Apple Silicon, macOS 14.2+ / Windows 10+",
     req_ram: "8 GB+ RAM",
-    req_ollama: "Ollama installed",
+    req_ollama: "Ollama (optional on Mac)",
     footer_built: "Made free by",
     
     warmup_title: "About model warmup",
@@ -55,10 +55,10 @@ const t = {
   pt: {
     nav_download: "Baixar",
     nav_github: "GitHub",
-    hero_badge: "v1.0.30 — GRATUITO",
+    hero_badge: "v1.6.0 — GRATUITO",
     hero_title_1: "Suas reuniões, entendidas por IA.",
     hero_title_2: "Localmente.",
-    hero_sub: "Transcrição em tempo real e análise por IA rodando inteiramente no seu computador. Sem nuvem. Sem assinaturas. Suas conversas permanecem suas.",
+    hero_sub: "Transcrição em tempo real e análise por IA rodando no seu computador. Sem assinaturas. Suas conversas permanecem suas, a menos que você escolha usar Claude ou OpenAI com sua própria chave.",
     download_mac: "Baixar para macOS",
     download_win: "Baixar para Windows (pré-alpha)",
 
@@ -67,12 +67,12 @@ const t = {
     f1_desc: "Speech-to-text local com Whisper. Cada palavra capturada conforme é dita.",
     f2_title: "Análise por IA",
     f2_desc: "Detecção de perguntas e respostas das suas reuniões.",
-    f3_title: "100% Privado",
-    f3_desc: "Sem nuvem, sem chamadas de API. Todos os dados ficam na sua máquina.",
+    f3_title: "Privado por Padrão",
+    f3_desc: "Local por padrão. O áudio nunca sai da sua máquina, e o texto só sai se você ligar o Claude ou a OpenAI para suas perguntas. Relatórios de velocidade e hardware podem ser desligados.",
     f4_title: "Multi-idioma",
     f4_desc: "Detecta automaticamente o idioma falado. Funciona com português, inglês, espanhol e mais.",
     setup_title: "Como Começar",
-    step1_title: "1. Instale o Ollama",
+    step1_title: "1. Instale o Ollama (opcional no Mac)",
     step1_desc: "Baixe e instale o",
     step1_link: "Ollama.dmg",
     step1_after: ". Ele roda os modelos de IA localmente no seu Mac.",
@@ -80,7 +80,7 @@ const t = {
     step2_desc: "Abra o Terminal e execute:",
     step2_note: "A primeira requisição após iniciar leva ~5-15s para carregar o modelo na memória (warmup). Depois disso, as respostas são rápidas.",
     step3_title: "3. Baixe e abra o Meeting Helper",
-    step3_desc: "Baixe o .dmg, arraste o Meeting Helper para Aplicativos e abra.",
+    step3_desc: "Baixe o .dmg, arraste o Meeting Helper para Aplicativos e abra. Na primeira vez o macOS bloqueia: clique em Abrir Mesmo Assim em Ajustes do Sistema → Privacidade e Segurança.",
     step4_title: "4. Conceda permissões",
     step4_desc_1: "O macOS pedirá permissões de áudio. Vá em",
     step4_desc_2: "Ajustes do Sistema → Privacidade e Segurança → Gravação de Tela e Áudio do Sistema",
@@ -92,9 +92,9 @@ const t = {
     download_title: "Baixar o Meeting Helper",
     download_sub: "Gratuito e privado. macOS e Windows (pré-alpha).",
     req_title: "Requisitos",
-    req_macos: "macOS 12+ / Windows 10+",
+    req_macos: "Apple Silicon, macOS 14.2+ / Windows 10+",
     req_ram: "8 GB+ de RAM",
-    req_ollama: "Ollama instalado",
+    req_ollama: "Ollama (opcional no Mac)",
     footer_built: "Feito de graça por",
     
     warmup_title: "Sobre o warmup do modelo",
@@ -104,7 +104,7 @@ const t = {
 
 type Lang = keyof typeof t;
 
-const DOWNLOAD_URL = "https://github.com/allanhal/helper/releases/download/v1.0.30/Meeting.Helper-1.0.30-arm64.dmg";
+const DOWNLOAD_URL = "https://github.com/allanhal/helper/releases/download/v1.6.0/Meeting.Helper-1.6.0-arm64.dmg";
 const WINDOWS_URL = "https://github.com/allanhal/helper/releases/download/v1.0.30/Meeting.Helper-1.0.30-win-x64.exe";
 const REPO_URL = "https://github.com/allanhal/helper";
 
@@ -341,7 +341,7 @@ export default function Home() {
             <span>{s.req_ollama}</span>
           </div>
           <div className="mt-4">
-            <span className="inline-block rounded-full border border-white/10 bg-white/5 px-3 py-1 text-xs font-mono text-zinc-400">v1.0.30</span>
+            <span className="inline-block rounded-full border border-white/10 bg-white/5 px-3 py-1 text-xs font-mono text-zinc-400">Mac v1.6.0 · Windows v1.0.30</span>
           </div>
         </div>
       </section>

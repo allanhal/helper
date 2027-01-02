@@ -14,6 +14,8 @@ function getLogPath() {
 }
 
 function formatEntry(level: string, message: string, data?: unknown) {
+  recentLog.push({ at: Date.now(), level, message, data })
+  if (recentLog.length > MAX_RECENT) recentLog.shift()
   const ts = new Date().toISOString()
   let line = `[${ts}] [${level}] ${message}`
   if (data !== undefined) {
@@ -21,6 +23,17 @@ function formatEntry(level: string, message: string, data?: unknown) {
   }
   return line + '\n'
 }
+
+export interface LogEntry {
+  at: number
+  level: string
+  message: string
+  data?: unknown
+}
+
+const MAX_RECENT = 200
+/** This launch's latest entries. Raw: diagnostics.ts must clean them before they go anywhere. */
+export const recentLog: LogEntry[] = []
 
 export const logger = {
   info(message: string, data?: unknown) {

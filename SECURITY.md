@@ -40,7 +40,8 @@ The following are **not** considered security vulnerabilities for this project:
 
 Meeting Helper is built with a local-first, privacy-focused architecture:
 
-- **100% local processing** — no cloud services, no API keys, no telemetry, no analytics. Audio and transcription never leave your machine.
+- **100% local processing** — no cloud services, no API keys, no analytics. Audio and transcription never leave your machine.
+- **Diagnostic reports** — while it is used, the app automatically sends timings, errors, and app, macOS and hardware details to the maintainer's server. Turn this off under Report > Send automatically, where the exact contents are also shown. Reports never contain audio or transcript text, and IP addresses are not stored with them.
 - **Local data storage** — audio recordings, transcripts, and session data are stored in `app.getPath('userData')`, never in the app bundle or build output.
 - **Electron security hardening**:
   - `contextIsolation` enabled — renderer code cannot access Node.js or Electron internals directly.

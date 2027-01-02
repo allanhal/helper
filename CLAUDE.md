@@ -1,12 +1,21 @@
 # Helper — Electron Meeting Assistant
 
+## Working Rules
+
+- **Never play loud sounds or test tones.** The maintainer wears headphones. Ask before any test that makes sound; prefer silent tests, recorded files, or audio they are already playing.
+- **Audio first.** Capturing the whole conversation, with correct audio and correct speakers, comes before AI/Q&A features.
+- **No virtual soundcards or audio drivers** (BlackHole, Multi-Output devices, etc.). Use native macOS capture.
+- **Always use the Mac's built-in mic**, in the app and in tests. No mic picker; headsets are for listening only.
+- **Measure audio changes** (gaps, captured duration vs. real time, headset and mic switching). Don't assume they work.
+- **Keep replies short**: few words, and just the next step.
+
 ## Tech Stack
 
 - **Frontend**: React + TypeScript + Tailwind CSS (Vite, `src/`)
 - **Backend**: Electron main process + TypeScript (`electron/`)
 - **Database**: SQLite via `better-sqlite3`
 - **Package manager**: `pnpm` — always use `pnpm`, never `npm`
-- **Local AI**: Ollama (`localhost:11434`) — no cloud dependency
+- **Local AI**: bundled llama.cpp, and Ollama (`localhost:11434`). Cloud APIs are optional and off by default
 
 ## Build
 
@@ -24,6 +33,43 @@ pnpm build            # full build (frontend + electron)
 - Frontend files (`src/`): `pnpm tsc --noEmit`
 
 A PostToolUse hook in `.claude/settings.json` runs this automatically after each edit.
+
+---
+
+## Audio Capture (macOS 14.2+)
+
+- `native/audio-helper/main.swift` captures system audio (Core Audio tap) and the mic as **separate tracks**: mic = "You", system = "Others". `electron/native-audio.ts` runs it.
+- Windows and older macOS use the browser capture path in `useAudioCapture.ts`. Keep it working.
+- Permissions: Microphone and System Audio Recording. Screen Recording and Accessibility are not needed. The Info.plist key must be `NSAudioCaptureUsageDescription`; without it macOS delivers silence and no error.
+- Permissions are tied to the app's signature. `build/sign-mac.cjs` uses the local "Meeting Helper Local Signing" certificate when present, so they survive rebuilds.
+- Run `pnpm build:whisper` once after install (needs cmake): without it the packaged app has no speech engine. `electron/whisper-server.ts` keeps Whisper loaded; `whisper-cli` is the fallback.
+- Publish the DMG from a Mac that has the certificate (`gh release create vX.Y.Z <dmg>`). CI then adds the Windows build and keeps that DMG.
+- Live words come from `native/live-text` (Nemotron through FluidAudio, Neural Engine, model in `userData/live-models`), run by `electron/live-text.ts`. Whisper writes the final text, and the live words too while that model is missing or has failed.
+- The same helper measures how much of each phrase is speech (Silero) and who is talking on the Mac's audio (Nemotron 3 Diarization, `src/utils/speakers.ts`). Whisper invents "Thank you" from music and noise, so phrases without speech are never sent to it (`isSilent`, `isInvented`). Short real answers ("Sim", "Ok") must survive any change to these limits.
+- Don't shorten Whisper's audio window (`audio_ctx`) to gain speed: measured, it is slower and most words come out wrong.
+- Recording waits for the models (`engine-status`); if they fail or aren't supported it starts anyway with Whisper alone.
+- `src/utils/echo.ts` skips mic phrases that are the Mac's own sound. Its limit was measured on real MacBook speakers; re-measure before changing it.
+- In `pnpm dev`, macOS assigns permissions to the terminal, so test capture with a packaged app: `pnpm build && pnpm exec electron-builder --mac dir --publish never`.
+- Opening a Bluetooth headset's mic switches it to call mode, which can stall system capture. The helper detects this and rebuilds that track only.
+
+---
+
+## Questions About the Conversation
+
+- `electron/assistant.ts` runs Qwen3.5 2B with a bundled `llama-server` (`scripts/fetch-assistant.mjs`, pinned version and checksum; model in `userData/assistant-models`). The user chose 2B, always loaded, and answers only when asked.
+- Prompts and parsing are in `electron/assistant-text.ts`. Instructions go after the transcript, in the question's language: this keeps the transcript cached and stops English answers to Portuguese questions. Re-measure accuracy when changing them.
+- No summary or "what was decided" button: measured, the 2B model invents agreements there (4B did much better). Promises work because the model judges the user's own lines one at a time (`promisePrompt`); given a list it skips lines.
+- Quotes are shown only if they really are in the transcript. Never log questions or answers.
+- The local model is the default. `electron/cloud-assistant.ts` answers through Claude (official SDK) or OpenAI-compatible services (plain `fetch`) when the user turns it on; the local model is then unloaded. Send text only when the user asks something, never audio, and never fall back from local to an API on its own.
+- API keys: encrypted with `safeStorage` in `userData/assistant-settings.json` (`electron/assistant-settings.ts`), never sent back to the window, logged or reported, and dropped when the endpoint's address changes.
+- It is separate from the Ollama Q&A below, which stays for people who have Ollama.
+
+---
+
+## Diagnostics Reports
+
+- `electron/diagnostics.ts` sends speed, memory, heat, hardware and cleaned logs automatically (can be turned off under Report). **Never** add audio, transcript text, names or paths; error text is reduced to known labels because it can quote speech.
+- Received by `landing/src/app/api/reports`, shown at `/admin` (`ADMIN_PASSWORD` in the homelab's `.env`) or with `landing/reports.sh`. Deploy with `landing/deploy.sh`.
 
 ---
 
