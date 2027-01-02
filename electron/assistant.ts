@@ -18,17 +18,18 @@ import { recordEvent } from './diagnostics.js'
 import { logger } from './logger.js'
 import { freePort, SUPERVISOR } from './whisper-server.js'
 
-// Answers the user's questions about the conversation with a small model (Qwen3.5 4B, or 2B on Macs with little memory) that runs on
+// Answers the user's questions about the conversation with a small model (Gemma 4 E4B, or Qwen3.5 2B on Macs with little memory) that runs on
 // this Mac through llama.cpp. Downloaded once when the user asks for it, then kept loaded.
 // The user can choose Claude or OpenAI instead; the local model is then unloaded.
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
-// Measured on 36 questions: 4B gets 35 right and writes usable summaries; 2B gets 32 and invents agreements
+// Measured on 62 questions and 5 summaries: Gemma and Qwen3.5 4B answer about the same, but only Gemma keeps who
+// does what, and when, right in summaries. Qwen3.5 2B invents agreements.
 const LARGE = {
-  file: 'Qwen3.5-4B-Q4_K_M.gguf',
-  url: 'https://huggingface.co/unsloth/Qwen3.5-4B-GGUF/resolve/e87f176479d0855a907a41277aca2f8ee7a09523/Qwen3.5-4B-Q4_K_M.gguf',
-  bytes: 2_740_937_888,
-  sha256: '00fe7986ff5f6b463e62455821146049db6f9313603938a70800d1fb69ef11a4',
+  file: 'gemma-4-E4B-it-Q4_K_M.gguf',
+  url: 'https://huggingface.co/unsloth/gemma-4-E4B-it-GGUF/resolve/bfc15c382204943c3a8fff0c750b94ae2364d7a3/gemma-4-E4B-it-Q4_K_M.gguf',
+  bytes: 4_977_171_584,
+  sha256: '85a896a047553e842f25297ee5b031d64ff30147d9c4af17b1e4b394cd1fab87',
 }
 const SMALL = {
   file: 'Qwen3.5-2B-Q4_K_M.gguf',
@@ -37,11 +38,11 @@ const SMALL = {
   sha256: 'aaf42c8b7c3cab2bf3d69c355048d4a0ee9973d48f16c731c0520ee914699223',
 }
 type Model = typeof LARGE
-// 4B takes about 2.7 GB of memory, next to the speech models and the call itself
+// Gemma needs several GB of memory, next to the speech models and the call itself
 const BEST = os.totalmem() > 15 * 1024 ** 3 ? LARGE : SMALL
 const CONTEXT_TOKENS = 32_768
 const START_TIMEOUT_MS = 90_000
-// 80,000 characters read from scratch take 39 s on an M3 Max, and longer on other Macs
+// 80,000 characters read from scratch take 26 s on an M3 Max, and longer on other Macs
 const ANSWER_TIMEOUT_MS = 180_000
 const SUMMARY_TIMEOUT_MS = 240_000
 // Reading new lines now and then keeps answers quick in long conversations
@@ -76,8 +77,11 @@ const serverPath = () => app.isPackaged
   ? path.join(process.resourcesPath, 'assistant', 'llama-server')
   : path.join(__dirname, '../native/assistant/build/llama-server')
 const modelPath = (model: Model) => path.join(app.getPath('userData'), 'assistant-models', model.file)
+/** Set when the best model didn't run here and the small one took over, until the app restarts */
+let bestFailed = false
 /** The best model on disk. People who downloaded the small one keep it until they choose the other. */
-const installed = (): Model | null => [BEST, SMALL].find(m => fs.existsSync(modelPath(m))) ?? null
+const installed = (): Model | null =>
+  (bestFailed ? [SMALL] : [BEST, SMALL]).find(m => fs.existsSync(modelPath(m))) ?? null
 
 const supported = () => process.platform === 'darwin' && process.arch === 'arm64' && fs.existsSync(serverPath())
 
@@ -173,7 +177,7 @@ export async function downloadAssistant(): Promise<void> {
     stopAssistant()
     await start()
     // Kept if the better one doesn't run here
-    if (server === null) return
+    if (server === null || loaded !== BEST) return
   }
   await fs.promises.rm(modelPath(SMALL), { force: true }).catch(() => { /* only takes space */ })
 }
@@ -207,7 +211,7 @@ async function fetchModel(model: Model, onProgress: (done: number) => void): Pro
       throw new Error('Checksum mismatch')
     }
     await fs.promises.rename(partial, modelPath(model))
-    recordEvent('assistant-downloaded', model === LARGE ? '4B' : '2B')
+    recordEvent('assistant-downloaded', model === LARGE ? 'Gemma 4 E4B' : 'Qwen3.5 2B')
     return true
   } catch (err) {
     logger.warn('Assistant download failed', err)
@@ -225,6 +229,12 @@ async function start(): Promise<void> {
   const started = Date.now()
   const key = randomUUID()
   let spawned: ChildProcess | null = null
+  const fail = () => {
+    if (model !== SMALL && !server && fs.existsSync(modelPath(SMALL))) {
+      bestFailed = true
+      void start()
+    } else setStatus('failed')
+  }
   try {
     const port = await freePort()
     if (child) return
@@ -242,9 +252,9 @@ async function start(): Promise<void> {
     const onEnd = (reason: unknown) => {
       if (child !== mine) return
       child = null
-      server = null
       recordEvent('assistant-ended', reason, 'error')
-      setStatus('failed')
+      fail()
+      server = null
     }
     mine.on('error', onEnd)
     mine.on('exit', onEnd)
@@ -256,7 +266,7 @@ async function start(): Promise<void> {
         server = { url, key }
         loaded = model
         promised.clear()
-        if (typeof upgrade !== 'number') upgrade = model === BEST ? null : 'available'
+        if (typeof upgrade !== 'number') upgrade = model === BEST || bestFailed ? null : 'available'
         readChars = 0
         recordEvent('assistant-ready', `${Date.now() - started} ms`)
         logger.info('Assistant ready', { ms: Date.now() - started })
@@ -269,7 +279,7 @@ async function start(): Promise<void> {
     logger.warn('Assistant failed to start', err)
     if (child === spawned) child = null
     spawned?.stdin?.end()
-    setStatus('failed')
+    fail()
   }
 }
 
@@ -388,7 +398,7 @@ async function summarizeOllama(model: string, transcript: string, signal: AbortS
   return typeof body.message?.content === 'string' ? body.message.content : ''
 }
 
-/** Writes a summary with the API the user chose, the 4B model on this Mac, or else Ollama. Null when replaced by another request. */
+/** Writes a summary with the API the user chose, Gemma on this Mac, or else Ollama. Null when replaced by another request. */
 export async function summarize(transcript: unknown, ollamaModel: string): Promise<{ text: string } | { error: SummaryError } | null> {
   if (typeof transcript !== 'string' || !transcript.trim()) return null
   current?.abort()

@@ -9,12 +9,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Added
 
 - Linux version (AppImage and .deb, x64). It records the computer's sound and the mic as separate tracks
-- Summary button: writes what was said, decided, promised and left open, on your Mac with the 4B model, or with Ollama, Claude or OpenAI
+- Summary button: writes what was said, decided, promised and left open, on your Mac with Gemma 4 E4B, or with Ollama, Claude or OpenAI
 - Save as text, Markdown, PDF or subtitles, with the summary if you wrote one
 
 ### Changed
 
-- Questions are answered by Qwen3.5 4B (2.7 GB) instead of 2B on Macs with 16 GB or more: 35 of 36 test questions right, up from 32. The one you have keeps working until you choose to download it
+- Questions are answered by Gemma 4 E4B (5.0 GB) instead of Qwen3.5 2B on Macs with 16 GB or more: 36 of 36 test questions right, up from 32. The one you have keeps working until you choose to download it
 - The default Ollama model is now `qwen3.5:4b`
 
 ### Fixed

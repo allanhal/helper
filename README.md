@@ -16,7 +16,7 @@ A desktop app for macOS, Windows and Linux that captures microphone + system aud
 - **Dual audio capture** — microphone + system audio simultaneously via Web Audio API + Electron `desktopCapturer`
 - **Local transcription** — Whisper.cpp via `nodejs-whisper`, fully on-device
 - **Live Q&A detection** — Ollama detects questions in the transcript and generates helpful answers
-- **Questions and summaries** — ask about the conversation or get a summary, from a model on your Mac (Qwen3.5 4B), or Claude or OpenAI with your own key
+- **Questions and summaries** — ask about the conversation or get a summary, from a model on your Mac (Gemma 4 E4B), or Claude or OpenAI with your own key
 - **Editable transcript** — edit freely, then save as text, Markdown, PDF or subtitles
 - **Session history** — browse, search, and revisit past sessions (SQLite)
 - **Multi-language** — English and Portuguese UI, auto-detects transcript language

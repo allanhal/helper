@@ -115,7 +115,7 @@ export const promisePrompt = (line: string) =>
   `Frase dita por uma pessoa em uma reunião: "${line}"\n\n` +
   `Nesta frase, quem fala se compromete a fazer uma tarefa no futuro? Responda sim ou não.`
 
-// Measured on 46 lines. 4B: all of them right. 2B: every promise passes, along with about a third of the others
+// Measured on 46 lines. Gemma 4 E4B: all of them right. Qwen3.5 2B: every promise passes, along with about a third of the others
 export const PROMISE_CONFIDENCE = { large: 0.6, small: 0.55 }
 
 /** Reads the chances of the first word being yes or no. */
