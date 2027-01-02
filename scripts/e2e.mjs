@@ -29,7 +29,10 @@ async function fixture(name, url) {
 }
 const model = await fixture('ggml-tiny.bin', 'https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-tiny.bin')
 const speech = await fixture('jfk.wav', 'https://github.com/ggerganov/whisper.cpp/raw/master/samples/jfk.wav')
-const SPOKEN = /your country,? can do for you/i // the tiny model can mishear the word before it
+// "And so, my fellow Americans, ask not what your country can do for you...". The tiny model mishears some of it, so
+// two of these are enough. None of them is in the app's own text.
+const spoken = (words) => [/fellow/i, /american/i, /country/i, /can do/i].filter((w) => w.test(words)).length >= 2
+const linesOf = (who, words) => words.split('\n').filter((l) => who.test(l)).join('\n')
 
 const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'helper-e2e-'))
 fs.mkdirSync(path.join(profile, 'whisper-models'))
@@ -111,6 +114,8 @@ const button = (test) => `[...document.querySelectorAll('button')].find(b => !b.
 const click = (names) => page.run(`(() => { const b = ${button(`/^(${names})$/.test(b.textContent.trim())`)}; b?.click(); return !!b })()`)
 const clickTip = (pattern) => page.run(`(() => { const b = ${button(`/${pattern}/i.test(b.title)`)}; b?.click(); return !!b })()`)
 const text = () => page.run("[document.body.innerText, ...[...document.querySelectorAll('textarea')].map(t => t.value)].join('\\n')")
+/** What was written instead. The recording is public, so it can be shown. */
+const notHeard = async (err) => { throw new Error(`${err.message}. Written: ${JSON.stringify((await text()).slice(-300))}`) }
 const record = () => until('the Record button', () => click('Record|Gravar'), 60_000)
 const stop = () => until('the Stop button', () => click('Stop|Parar'))
 
@@ -139,9 +144,9 @@ if (page) {
           await sleep(2500)
           await page.shot(`2-${muted}-muted`)
           await stop()
-          await until('the spoken words', async () => SPOKEN.test(await text()), 120_000)
+          await until('the spoken words', async () => spoken(await text()), 120_000).catch(notHeard)
           await click('Clear|Limpar')
-          await until('a clear screen', async () => !SPOKEN.test(await text()))
+          await until('a clear screen', async () => !spoken(await text()))
         } finally {
           // Otherwise a failure here would silence the next check too
           await click('Clear|Limpar')
@@ -160,7 +165,7 @@ if (page) {
       await sleep(2500)
       await page.shot('2-recording')
       await stop()
-      await until('the spoken words', async () => /^(Others|Outros): .*your country,? can do for you/im.test(await text()), 120_000)
+      await until('the spoken words', async () => spoken(linesOf(/^(Others|Outros): /i, await text())), 120_000).catch(notHeard)
       await until('the words from the mic', async () => /^(You|Você): .*meeting/im.test(await text()), 60_000)
     })
   }
