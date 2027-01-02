@@ -39,13 +39,20 @@ jobs:
       - uses: LABSN/sound-ci-helpers@55846af113d30a2e6aa99be178b41a59ea92c759
 
       - name: Install Ollama
+        timeout-minutes: 8
         shell: pwsh
         run: |
           Invoke-WebRequest https://ollama.com/download/OllamaSetup.exe -OutFile "$env:RUNNER_TEMP\OllamaSetup.exe"
-          Start-Process "$env:RUNNER_TEMP\OllamaSetup.exe" -ArgumentList '/VERYSILENT', '/NORESTART' -Wait
+          # It opens Ollama at the end, so waiting for it to finish would never end
+          Start-Process "$env:RUNNER_TEMP\OllamaSetup.exe" -ArgumentList '/VERYSILENT', '/NORESTART'
+          foreach ($i in 1..90) {
+            try { Invoke-RestMethod http://127.0.0.1:11434/api/version -TimeoutSec 2; break } catch { Start-Sleep 2 }
+            if ($i -eq 90) { throw 'Ollama did not start' }
+          }
           "$env:LOCALAPPDATA\Programs\Ollama" >> $env:GITHUB_PATH
 
       - name: Use the app
+        timeout-minutes: 10
         shell: pwsh
         run: node scripts/e2e.mjs $env:APP_EXE
 

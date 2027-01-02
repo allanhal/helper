@@ -30,3 +30,8 @@ services:
 
 volumes:
   reports:
+
+# Links shown in Dockge
+x-dockge:
+  urls:
+    - https://helper.allanpinheiro.com
