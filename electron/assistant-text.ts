@@ -5,7 +5,7 @@ const MAX_TRANSCRIPT_CHARS = 80_000
 const DROP_STEP_CHARS = 16_000
 const MAX_QUOTES = 3
 
-const CONTEXT =
+export const CONTEXT =
   `You help the user during a live conversation. This is its transcript so far, made by speech recognition, ` +
   `so some words may be wrong. Each line starts with who is speaking.\n\n`
 
@@ -32,6 +32,22 @@ export function isEnglish(question: string): boolean {
 
 export const questionPrompt = (question: string) => (isEnglish(question) ? ASK_EN : ASK_PT) + question
 
+// Larger models can also summarise and list decisions
+const CLOUD_PT =
+  `Responda à minha pergunta sobre a conversa acima. As falas que começam com "Você" ou "You" são minhas. ` +
+  `Use só o que foi dito nela; se não foi dito, diga que não foi mencionado. Separe o que foi aceito do que só ` +
+  `foi proposto. Responda em português, de forma curta; em resumos e listas use uma linha começando com "• " por ` +
+  `item, sem outra formatação. Devolva só um JSON com "quotes", até três falas que apoiam a resposta, copiadas ` +
+  `exatamente como estão escritas, e "answer", a resposta.\n\nPergunta: `
+const CLOUD_EN =
+  `Answer my question about the conversation above. Lines starting with "Você" or "You" are mine. Use only what ` +
+  `was said there; if it was not said, say it was not mentioned. Keep what was agreed apart from what was only ` +
+  `proposed. Answer in English and keep it short; for summaries and lists use one line starting with "• " per ` +
+  `item, with no other formatting. Return only JSON with "quotes", up to three lines that support the answer, ` +
+  `copied exactly as written, and "answer", the answer.\n\nQuestion: `
+
+export const cloudQuestion = (question: string) => (isEnglish(question) ? CLOUD_EN : CLOUD_PT) + question
+
 export const ANSWER_FORMAT = {
   type: 'json_schema',
   json_schema: {
@@ -48,8 +64,8 @@ export const ANSWER_FORMAT = {
 }
 
 /** Keeps the newest part. Drops in large steps, as any change at the start means reading it all again. */
-export function recentTranscript(transcript: string): string {
-  const excess = transcript.length - MAX_TRANSCRIPT_CHARS
+export function recentTranscript(transcript: string, max = MAX_TRANSCRIPT_CHARS): string {
+  const excess = transcript.length - max
   if (excess <= 0) return transcript
   const from = Math.ceil(excess / DROP_STEP_CHARS) * DROP_STEP_CHARS
   return transcript.slice(transcript.indexOf('\n', from) + 1)

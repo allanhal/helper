@@ -102,6 +102,9 @@ contextBridge.exposeInMainWorld('electronAPI', {
   prepareAssistant: () => ipcRenderer.invoke('assistant:prepare'),
   downloadAssistant: () => ipcRenderer.invoke('assistant:download'),
   askAssistant: (question, transcript) => ipcRenderer.invoke('assistant:ask', question, transcript),
+  getAssistantSettings: () => ipcRenderer.invoke('assistant:settings'),
+  saveAssistantSettings: (input) => ipcRenderer.invoke('assistant:save-settings', input),
+  forgetAssistantKey: (provider) => ipcRenderer.invoke('assistant:forget-key', provider),
   catchUpAssistant: (transcript) => ipcRenderer.send('assistant:catch-up', transcript),
   onAssistantStatus: (cb) => {
     const handler = (_e, status) => cb(status)

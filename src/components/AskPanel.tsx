@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useI18n } from '../i18n'
+import { PROVIDER_NAMES } from '../utils/providers'
 
 interface Entry {
   id: number
@@ -7,15 +8,17 @@ interface Entry {
   /** Null while it is being answered */
   answer: AssistantAnswer | null
   failed?: boolean
+  error?: CloudError
 }
 
 interface AskPanelProps {
   status: AssistantStatus
   transcript: string
+  onConfigure: () => void
 }
 
-/** Questions about the conversation, answered by a small model on this Mac. */
-export function AskPanel({ status, transcript }: AskPanelProps) {
+/** Questions about the conversation, answered by a small model on this Mac or by an API. */
+export function AskPanel({ status, transcript, onConfigure }: AskPanelProps) {
   const { s } = useI18n()
   const [entries, setEntries] = useState<Entry[]>([])
   const [question, setQuestion] = useState('')
@@ -28,6 +31,7 @@ export function AskPanel({ status, transcript }: AskPanelProps) {
 
   const ready = status.state === 'ready'
   const empty = !transcript.trim()
+  const cloud = status.provider !== 'local'
 
   const answerText = (a: AssistantAnswer) =>
     a.kind === 'answer' ? a.text : a.quotes.length > 0 ? s.ask_promises : s.ask_no_promises
@@ -39,8 +43,10 @@ export function AskPanel({ status, transcript }: AskPanelProps) {
     // A new question replaces one still being answered
     setEntries((prev) => [...prev.filter((e) => e.answer || e.failed), { id, question: asked, answer: null }])
     setQuestion('')
-    const answer = await window.electronAPI.askAssistant(asked, transcript).catch(() => null)
-    setEntries((prev) => prev.map((e) => (e.id === id ? { ...e, answer, failed: !answer } : e)))
+    const result = await window.electronAPI.askAssistant(asked, transcript).catch(() => null)
+    const answer = result && 'text' in result ? result : null
+    const error = result && 'error' in result ? result.error : undefined
+    setEntries((prev) => prev.map((e) => (e.id === id ? { ...e, answer, error, failed: !answer } : e)))
   }
 
   if (status.state !== 'ready') {
@@ -62,6 +68,7 @@ export function AskPanel({ status, transcript }: AskPanelProps) {
             </button>
           </>
         )}
+        <button onClick={onConfigure} className="self-start text-xs underline transition-opacity hover:opacity-70">{s.ask_change}</button>
       </div>
     )
   }
@@ -70,13 +77,13 @@ export function AskPanel({ status, transcript }: AskPanelProps) {
     <div className="flex-1 min-h-0 flex flex-col">
       <div ref={listRef} className="flex-1 overflow-y-auto p-3 flex flex-col gap-3" aria-live="polite">
         {entries.length === 0 && (
-          <p className="text-sm p-1" style={{ color: 'var(--text-secondary)' }}>{empty ? s.ask_empty : s.ask_hint}</p>
+          <p className="text-sm p-1" style={{ color: 'var(--text-secondary)' }}>{empty ? s.ask_empty : cloud ? s.ask_cloud_hint : s.ask_hint}</p>
         )}
         {entries.map((e) => (
           <div key={e.id} className="flex flex-col gap-1.5">
             <p className="text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>{e.question}</p>
             <p className="leading-relaxed whitespace-pre-wrap select-text" data-testid="answer" style={{ color: 'var(--text-primary)', fontSize: 'var(--fs)' }}>
-              {e.answer ? answerText(e.answer) : e.failed ? s.ask_error : s.ask_thinking}
+              {e.answer ? answerText(e.answer) : e.failed ? (e.error ? s.ai_errors[e.error] : s.ask_error) : s.ask_thinking}
             </p>
             {e.answer && e.answer.quotes.length > 0 && (
               <ul className="text-xs pl-2 flex flex-col gap-0.5 select-text" style={{ color: 'var(--text-secondary)', borderLeft: '2px solid var(--border-color)' }}>
@@ -88,7 +95,7 @@ export function AskPanel({ status, transcript }: AskPanelProps) {
       </div>
       <div className="p-3 border-t flex flex-col gap-2 flex-shrink-0" style={{ borderColor: 'var(--border-color)' }}>
         <div className="flex flex-wrap gap-1.5">
-          {s.ask_quick.map((q) => (
+          {(cloud ? s.ask_cloud_quick : s.ask_quick).map((q) => (
             <button
               key={q}
               onClick={() => { void ask(q) }}
@@ -119,6 +126,9 @@ export function AskPanel({ status, transcript }: AskPanelProps) {
             {s.ask_send}
           </button>
         </form>
+        {status.provider !== 'local' && (
+          <p className="text-xs" style={{ color: 'var(--text-secondary)' }}>{s.ask_cloud_note(PROVIDER_NAMES[status.provider])}</p>
+        )}
       </div>
     </div>
   )

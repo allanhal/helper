@@ -9,6 +9,8 @@ import { useStorage } from './hooks/useStorage'
 import { Toolbar } from './components/Toolbar'
 import { TranscriptColumns } from './components/TranscriptColumns'
 import { AudioMeter } from './components/AudioMeter'
+import { AssistantSettingsDialog } from './components/AssistantSettingsDialog'
+import { PROVIDER_NAMES } from './utils/providers'
 import { AskPanel } from './components/AskPanel'
 import { UnderstandingPanel } from './components/UnderstandingPanel'
 import { HistoryPanel } from './components/HistoryPanel'
@@ -179,7 +181,8 @@ function MainApp({ nativeAudio, onAudioTest }: MainAppProps) {
     return () => unsubs.forEach((unsub) => unsub())
   }, [speakers])
 
-  const [assistant, setAssistant] = useState<AssistantStatus>({ state: 'unsupported', done: 0 })
+  const [assistant, setAssistant] = useState<AssistantStatus>({ state: 'unsupported', done: 0, provider: 'local' })
+  const [showAssistantSettings, setShowAssistantSettings] = useState(false)
   useEffect(() => {
     const unsub = window.electronAPI.onAssistantStatus(setAssistant)
     window.electronAPI.prepareAssistant().then(setAssistant).catch(console.error)
@@ -421,6 +424,18 @@ function MainApp({ nativeAudio, onAudioTest }: MainAppProps) {
             </span>
           )}
 
+          <button
+            onClick={() => setShowAssistantSettings(true)}
+            title={s.ai_title}
+            className="text-xs px-2 py-0.5 rounded-full transition-opacity hover:opacity-70"
+            style={{
+              color: assistant.provider === 'local' ? 'var(--text-secondary)' : 'var(--color-warning)',
+              backgroundColor: 'var(--bg-tertiary)', border: '1px solid var(--border-color)',
+            }}
+          >
+            {assistant.provider === 'local' ? s.ai_local : PROVIDER_NAMES[assistant.provider]}
+          </button>
+
           <div className="relative" ref={ollamaPickerRef}>
             <button
               onClick={(e) => { e.stopPropagation(); setShowModelPicker(false); setShowOllamaPicker((v) => !v) }}
@@ -462,6 +477,8 @@ function MainApp({ nativeAudio, onAudioTest }: MainAppProps) {
         </div>
       </div>
 
+      {showAssistantSettings && <AssistantSettingsDialog onClose={() => setShowAssistantSettings(false)} />}
+
       {engine.loading && !isRecording && (
         <div
           role="status"
@@ -485,7 +502,7 @@ function MainApp({ nativeAudio, onAudioTest }: MainAppProps) {
       <div className="flex-1 overflow-hidden flex">
         <div style={{ width: understandingWidth, flexShrink: 0, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
           {assistant.state !== 'unsupported' && (
-            <AskPanel key={conversationId} status={assistant} transcript={conversation} />
+            <AskPanel key={conversationId} status={assistant} transcript={conversation} onConfigure={() => setShowAssistantSettings(true)} />
           )}
           {/* Automatic answers need Ollama */}
           {(assistant.state === 'unsupported' || ollamaModels.length > 0) && (

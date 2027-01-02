@@ -15,7 +15,7 @@
 - **Backend**: Electron main process + TypeScript (`electron/`)
 - **Database**: SQLite via `better-sqlite3`
 - **Package manager**: `pnpm` — always use `pnpm`, never `npm`
-- **Local AI**: Ollama (`localhost:11434`) — no cloud dependency
+- **Local AI**: bundled llama.cpp, and Ollama (`localhost:11434`). Cloud APIs are optional and off by default
 
 ## Build
 
@@ -60,6 +60,8 @@ A PostToolUse hook in `.claude/settings.json` runs this automatically after each
 - Prompts and parsing are in `electron/assistant-text.ts`. Instructions go after the transcript, in the question's language: this keeps the transcript cached and stops English answers to Portuguese questions. Re-measure accuracy when changing them.
 - No summary or "what was decided" button: measured, the 2B model invents agreements there (4B did much better). Promises work because the model judges the user's own lines one at a time (`promisePrompt`); given a list it skips lines.
 - Quotes are shown only if they really are in the transcript. Never log questions or answers.
+- The local model is the default. `electron/cloud-assistant.ts` answers through Claude (official SDK) or OpenAI-compatible services (plain `fetch`) when the user turns it on; the local model is then unloaded. Send text only when the user asks something, never audio, and never fall back from local to an API on its own.
+- API keys: encrypted with `safeStorage` in `userData/assistant-settings.json` (`electron/assistant-settings.ts`), never sent back to the window, logged or reported, and dropped when the endpoint's address changes.
 - It is separate from the Ollama Q&A below, which stays for people who have Ollama.
 
 ---

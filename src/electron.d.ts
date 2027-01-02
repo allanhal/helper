@@ -12,6 +12,19 @@ declare global {
     state: 'unsupported' | 'missing' | 'downloading' | 'loading' | 'ready' | 'failed'
     /** Share downloaded, 0 to 1 */
     done: number
+    provider: AssistantProvider
+  }
+
+  type CloudProvider = 'claude' | 'openai'
+  type AssistantProvider = 'local' | CloudProvider
+  type CloudError = 'key' | 'credit' | 'limit' | 'model' | 'offline' | 'rejected' | 'failed'
+  type SettingsProblem = CloudError | 'endpoint' | 'missing-key' | 'storage'
+
+  interface AssistantSettings {
+    provider: AssistantProvider
+    localSupported: boolean
+    claude: { endpoint: string; model: string; hasKey: boolean }
+    openai: { endpoint: string; model: string; hasKey: boolean }
   }
 
   interface AssistantAnswer {
@@ -198,7 +211,11 @@ declare global {
     // Questions about the conversation
     prepareAssistant: () => Promise<AssistantStatus>
     downloadAssistant: () => Promise<void>
-    askAssistant: (question: string, transcript: string) => Promise<AssistantAnswer | null>
+    askAssistant: (question: string, transcript: string) => Promise<AssistantAnswer | { error: CloudError } | null>
+    getAssistantSettings: () => Promise<AssistantSettings>
+    /** Tries the key first. An empty key keeps the saved one. Resolves to what is wrong, or null. */
+    saveAssistantSettings: (input: { provider: AssistantProvider; endpoint?: string; model?: string; key?: string }) => Promise<SettingsProblem | null>
+    forgetAssistantKey: (provider: CloudProvider) => Promise<AssistantSettings>
     /** Lets the model read new lines ahead of the next question */
     catchUpAssistant: (transcript: string) => void
     onAssistantStatus: (cb: (status: AssistantStatus) => void) => () => void

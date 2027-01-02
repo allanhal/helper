@@ -8,12 +8,18 @@ import {
   ANSWER_FORMAT, asksForPromises, isEnglish, ownLines, parseAnswer, PROMISE_SYSTEM, promisePrompt,
   questionPrompt, saysYes, systemPrompt, type Answer,
 } from './assistant-text.js'
+import {
+  cloudConfig, currentProvider, forgetKey, readCloudInput, saveCloud, settingsView, chooseLocal,
+  type AssistantSettingsView, type Provider, type SettingsProblem,
+} from './assistant-settings.js'
+import { askCloud, CloudAnswerError, type CloudError } from './cloud-assistant.js'
 import { recordEvent } from './diagnostics.js'
 import { logger } from './logger.js'
 import { freePort, SUPERVISOR } from './whisper-server.js'
 
 // Answers the user's questions about the conversation with a small model (Qwen3.5 2B) that runs on
 // this Mac through llama.cpp. Downloaded once when the user asks for it, then kept loaded.
+// The user can choose Claude or OpenAI instead; the local model is then unloaded.
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const MODEL = {
@@ -32,9 +38,11 @@ export interface AssistantStatus {
   state: 'unsupported' | 'missing' | 'downloading' | 'loading' | 'ready' | 'failed'
   /** Share downloaded, 0 to 1 */
   done: number
+  provider: Provider
 }
 
-let status: AssistantStatus = { state: 'unsupported', done: 0 }
+/** Of the local model */
+let status: Omit<AssistantStatus, 'provider'> = { state: 'unsupported', done: 0 }
 let target: WebContents | null = null
 let child: ChildProcess | null = null
 let server: { url: string; key: string } | null = null
@@ -48,20 +56,78 @@ const serverPath = () => app.isPackaged
   : path.join(__dirname, '../native/assistant/build/llama-server')
 const modelPath = () => path.join(app.getPath('userData'), 'assistant-models', MODEL.file)
 
+const supported = () => process.platform === 'darwin' && process.arch === 'arm64' && fs.existsSync(serverPath())
+
+function shownStatus(): AssistantStatus {
+  const provider = currentProvider()
+  return provider === 'local' ? { ...status, provider } : { state: 'ready', done: 0, provider }
+}
+
+function sendStatus() {
+  if (target && !target.isDestroyed()) target.send('assistant-status', shownStatus())
+}
+
 function setStatus(state: AssistantStatus['state'], done = 0) {
   if (status.state === state && status.done === done) return
   status = { state, done }
-  if (target && !target.isDestroyed()) target.send('assistant-status', status)
+  sendStatus()
 }
 
 /** Loads the model if it has been downloaded. */
 export function prepareAssistant(webContents: WebContents): AssistantStatus {
   target = webContents
-  if (status.state === 'downloading' || child) return status
-  if (process.platform !== 'darwin' || process.arch !== 'arm64' || !fs.existsSync(serverPath())) return status
+  if (currentProvider() === 'local') prepareLocal()
+  return shownStatus()
+}
+
+function prepareLocal() {
+  if (status.state === 'downloading' || child || !supported()) return
   if (fs.existsSync(modelPath())) void start()
   else setStatus('missing')
-  return status
+}
+
+export const assistantSettings = (): AssistantSettingsView => settingsView(supported())
+
+function providerChanged() {
+  current?.abort()
+  if (currentProvider() === 'local') {
+    prepareLocal()
+  } else {
+    // Frees about 2 GB
+    stopAssistant()
+    if (status.state !== 'downloading' && status.state !== 'unsupported') setStatus('missing')
+  }
+  sendStatus()
+  recordEvent('assistant-provider', currentProvider())
+}
+
+// Made up, so that testing a key never sends the user's conversation
+const TEST_TALK = 'Person 1: The meeting is on Friday.'
+
+/** Tries the key before saving it. Returns what is wrong, or null. */
+export async function saveAssistantSettings(input: unknown): Promise<SettingsProblem | CloudError | null> {
+  if ((input as { provider?: unknown } | null)?.provider === 'local') {
+    chooseLocal()
+    providerChanged()
+    return null
+  }
+  const config = readCloudInput(input)
+  if (typeof config === 'string') return config
+  try {
+    await askCloud(config, TEST_TALK, 'When is the meeting?', new AbortController().signal)
+  } catch (err) {
+    return err instanceof CloudAnswerError ? err.code : 'failed'
+  }
+  const problem = saveCloud(config)
+  if (!problem) providerChanged()
+  return problem
+}
+
+export function forgetAssistantKey(provider: unknown): AssistantSettingsView {
+  const before = currentProvider()
+  forgetKey(provider)
+  if (currentProvider() !== before) providerChanged()
+  return assistantSettings()
 }
 
 export async function downloadAssistant(): Promise<void> {
@@ -107,6 +173,7 @@ export async function downloadAssistant(): Promise<void> {
 
 async function start(): Promise<void> {
   if (child) return
+  if (currentProvider() !== 'local') return setStatus('missing')
   setStatus('loading')
   const started = Date.now()
   const key = randomUUID()
@@ -114,6 +181,7 @@ async function start(): Promise<void> {
   try {
     const port = await freePort()
     if (child) return
+    if (currentProvider() !== 'local') return setStatus('missing')
     spawned = spawn('/bin/sh', [
       '-c', SUPERVISOR, 'sh', serverPath(),
       '-m', modelPath(), '--host', '127.0.0.1', '--port', String(port),
@@ -199,7 +267,7 @@ async function findPromises(transcript: string, signal: AbortSignal): Promise<An
 }
 
 /** Answers a question about the conversation. A new question replaces one still being answered. */
-export async function askAssistant(question: unknown, transcript: unknown): Promise<Answer | null> {
+export async function askAssistant(question: unknown, transcript: unknown): Promise<Answer | { error: CloudError } | null> {
   if (typeof question !== 'string' || !question.trim() || typeof transcript !== 'string') return null
   current?.abort()
   const control = current = new AbortController()
@@ -207,6 +275,13 @@ export async function askAssistant(question: unknown, transcript: unknown): Prom
   const started = Date.now()
   const text = question.trim().slice(0, 1000)
   try {
+    const cloud = cloudConfig()
+    if (cloud) {
+      const answer = await askCloud(cloud, transcript, text, control.signal)
+      logger.info('Question answered', { ms: Date.now() - started, chars: transcript.length, quotes: answer.quotes.length })
+      recordEvent(`assistant-answer-${cloud.provider}`, `${Date.now() - started} ms`)
+      return control.signal.aborted ? null : answer
+    }
     if (asksForPromises(text)) {
       const promises = await findPromises(transcript, control.signal)
       logger.info('Promises listed', { ms: Date.now() - started, found: promises.quotes.length })
@@ -223,6 +298,11 @@ export async function askAssistant(question: unknown, transcript: unknown): Prom
     recordEvent('assistant-answer', `${Date.now() - started} ms`)
     return answer
   } catch (err) {
+    if (!control.signal.aborted && err instanceof CloudAnswerError) {
+      logger.warn('Cloud answer failed')
+      recordEvent('assistant-cloud-failed', err.code, 'error')
+      return { error: err.code }
+    }
     if (!control.signal.aborted) {
       logger.warn('Question failed', err)
       recordEvent('assistant-answer-failed', err, 'error')

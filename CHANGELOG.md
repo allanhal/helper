@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [1.6.0] - 2027-01-01
+
+### Added
+
+- Questions can be answered by Claude or OpenAI (or a service compatible with OpenAI) with your own API key, including summaries and decisions. Choose it in the small window behind the "This Mac" button: endpoint, model and key, tested before saving. The local model stays the default. With an API, the conversation text is sent when you ask something; audio never is
+
 ## [1.5.0] - 2027-01-01
 
 ### Added

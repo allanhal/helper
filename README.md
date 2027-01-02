@@ -1,6 +1,6 @@
 # Meeting Helper
 
-A macOS desktop app that captures microphone + system audio, transcribes locally with Whisper (plus NVIDIA Nemotron 3.5 Streaming through FluidAudio for live words on Apple Silicon), and uses Ollama LLM for real-time Q&A detection. Your audio and transcripts never leave your machine — no cloud, no API keys. The app sends speed, error and hardware reports automatically; you can turn that off under Report.
+A macOS desktop app that captures microphone + system audio, transcribes locally with Whisper (plus NVIDIA Nemotron 3.5 Streaming through FluidAudio for live words on Apple Silicon), and uses Ollama LLM for real-time Q&A detection. Audio never leaves your machine, and neither do transcripts unless you choose to answer questions through Claude or OpenAI with your own API key (off by default). The app sends speed, error and hardware reports automatically; you can turn that off under Report.
 
 ![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)
 ![CI](https://github.com/allanhal/helper/actions/workflows/ci.yml/badge.svg)
@@ -178,7 +178,7 @@ Apache 2.0 — see [LICENSE](LICENSE).
 
 # Meeting Helper
 
-Aplicativo de desktop para macOS que captura audio do microfone + sistema, transcreve localmente com Whisper e usa Ollama LLM para deteccao de perguntas e respostas em tempo real. Seu audio e suas transcricoes nunca saem da sua maquina — sem nuvem, sem chaves de API. O app envia relatorios de velocidade, erros e hardware automaticamente; voce pode desligar em Relatorio.
+Aplicativo de desktop para macOS que captura audio do microfone + sistema, transcreve localmente com Whisper e usa Ollama LLM para deteccao de perguntas e respostas em tempo real. Seu audio nunca sai da sua maquina, nem suas transcricoes, a menos que voce escolha responder perguntas pelo Claude ou pela OpenAI com sua propria chave de API (desligado por padrao). O app envia relatorios de velocidade, erros e hardware automaticamente; voce pode desligar em Relatorio.
 
 ![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)
 ![CI](https://github.com/allanhal/helper/actions/workflows/ci.yml/badge.svg)

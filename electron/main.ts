@@ -14,7 +14,10 @@ import { prepareWhisperServer, stopWhisperServer, transcribeWithServer } from '.
 import type { Language } from './whisper-result.js'
 import { isInvented, isSilent } from './whisper-result.js'
 import { liveTextStatus, onLiveTextStatus, phraseHeard, pushLiveText, pushMacAudio, startLiveText, stopLiveText } from './live-text.js'
-import { askAssistant, catchUpAssistant, downloadAssistant, prepareAssistant, stopAssistant } from './assistant.js'
+import {
+  askAssistant, assistantSettings, catchUpAssistant, downloadAssistant, forgetAssistantKey, prepareAssistant,
+  saveAssistantSettings, stopAssistant,
+} from './assistant.js'
 import { samplePerformance } from './performance-samples.js'
 import { buildReport, recordDraft, recordEvent, recordPhrase, sendFinalReport, setAutoReport } from './diagnostics.js'
 
@@ -1018,6 +1021,9 @@ ipcMain.handle('prepare-transcriber', (event) => {
 ipcMain.handle('assistant:prepare', (event) => prepareAssistant(event.sender))
 ipcMain.handle('assistant:download', () => downloadAssistant())
 ipcMain.handle('assistant:ask', (_e, question, transcript) => askAssistant(question, transcript))
+ipcMain.handle('assistant:settings', () => assistantSettings())
+ipcMain.handle('assistant:save-settings', (_e, input) => saveAssistantSettings(input))
+ipcMain.handle('assistant:forget-key', (_e, provider) => forgetAssistantKey(provider))
 ipcMain.on('assistant:catch-up', (_e, transcript) => catchUpAssistant(transcript))
 
 // Only the loaded engine is fast enough for this; without it, text appears when a phrase ends.
