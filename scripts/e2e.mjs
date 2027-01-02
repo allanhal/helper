@@ -20,16 +20,24 @@ fs.mkdirSync(fixtures, { recursive: true })
 
 async function fixture(name, url) {
   const file = path.join(fixtures, name)
-  if (!fs.existsSync(file)) {
-    const res = await fetch(url)
-    if (!res.ok) throw new Error(`${url}: HTTP ${res.status}`)
-    fs.writeFileSync(file, Buffer.from(await res.arrayBuffer()))
+  for (let attempt = 1; !fs.existsSync(file); attempt++) {
+    console.log(`downloading ${name}`)
+    try {
+      const res = await fetch(url, { signal: AbortSignal.timeout(60_000) })
+      if (!res.ok) throw new Error(`HTTP ${res.status}`)
+      fs.writeFileSync(file, Buffer.from(await res.arrayBuffer()))
+    } catch (err) {
+      if (attempt === 3) throw new Error(`${url}: ${err.message}`, { cause: err })
+    }
   }
   return file
 }
 const model = await fixture('ggml-tiny.bin', 'https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-tiny.bin')
 const speech = await fixture('jfk.wav', 'https://github.com/ggerganov/whisper.cpp/raw/master/samples/jfk.wav')
-const SPOKEN = /your country,? can do for you/i // the tiny model can mishear the word before it
+// "And so, my fellow Americans, ask not what your country can do for you...". The tiny model mishears some of it, so
+// two of these are enough. None of them is in the app's own text.
+const spoken = (words) => [/fellow/i, /american/i, /country/i, /can do/i].filter((w) => w.test(words)).length >= 2
+const linesOf = (who, words) => words.split('\n').filter((l) => who.test(l)).join('\n')
 
 const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'helper-e2e-'))
 fs.mkdirSync(path.join(profile, 'whisper-models'))
@@ -37,8 +45,8 @@ fs.mkdirSync(path.join(profile, 'whisper-models'))
 fs.copyFileSync(model, path.join(profile, 'whisper-models', 'ggml-large-v3-turbo.bin'))
 
 const play = (file, device) => isWindows
-  ? execFileSync('powershell', ['-NoProfile', '-Command', `(New-Object Media.SoundPlayer '${file}').PlaySync()`])
-  : execFileSync('paplay', [...(device ? [`--device=${device}`] : []), file])
+  ? execFileSync('powershell', ['-NoProfile', '-Command', `(New-Object Media.SoundPlayer '${file}').PlaySync()`], { timeout: 60_000 })
+  : execFileSync('paplay', [...(device ? [`--device=${device}`] : []), file], { timeout: 60_000 })
 
 const problems = []
 const passed = []
@@ -74,7 +82,7 @@ const consoleErrors = []
 async function connect() {
   const page = await until('the window', async () => {
     const list = await fetch(`http://127.0.0.1:${PORT}/json`).then((r) => r.json(), () => [])
-    return list.find((t) => t.type === 'page')
+    return list.find((t) => t.type === 'page' && t.url.startsWith('file:'))
   }, 60_000)
   const socket = new WebSocket(page.webSocketDebuggerUrl)
   await new Promise((resolve, reject) => { socket.onopen = resolve; socket.onerror = reject })
@@ -87,15 +95,20 @@ async function connect() {
     else if (m.method === 'Runtime.consoleAPICalled' && m.params.type === 'error') consoleErrors.push(m.params.args.map((a) => a.value ?? a.description).join(' '))
     else if (m.method === 'Log.entryAdded' && m.params.entry.level === 'error') consoleErrors.push(m.params.entry.text)
   }
-  const send = (method, params = {}) => new Promise((resolve) => {
-    waiting.set(++id, resolve)
-    socket.send(JSON.stringify({ id, method, params }))
+  // An answer never comes if the page is replaced meanwhile
+  const send = (method, params = {}, timeoutMs = 180_000) => new Promise((resolve, reject) => {
+    const mine = ++id
+    const timer = setTimeout(() => { waiting.delete(mine); reject(new Error(`no answer to ${method}`)) }, timeoutMs)
+    waiting.set(mine, (m) => { clearTimeout(timer); resolve(m) })
+    socket.send(JSON.stringify({ id: mine, method, params }))
   })
-  await send('Runtime.enable')
-  await send('Log.enable')
+  await send('Runtime.enable', {}, 5000)
+  await send('Log.enable', {}, 5000)
   return {
-    async run(expression) {
-      const { result } = await send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true })
+    close: () => socket.close(),
+    async run(expression, timeoutMs) {
+      const { result, error } = await send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true }, timeoutMs)
+      if (error) throw new Error(error.message)
       if (result.exceptionDetails) throw new Error(result.exceptionDetails.exception?.description ?? 'error in the page')
       return result.result.value
     },
@@ -111,11 +124,22 @@ const button = (test) => `[...document.querySelectorAll('button')].find(b => !b.
 const click = (names) => page.run(`(() => { const b = ${button(`/^(${names})$/.test(b.textContent.trim())`)}; b?.click(); return !!b })()`)
 const clickTip = (pattern) => page.run(`(() => { const b = ${button(`/${pattern}/i.test(b.title)`)}; b?.click(); return !!b })()`)
 const text = () => page.run("[document.body.innerText, ...[...document.querySelectorAll('textarea')].map(t => t.value)].join('\\n')")
+/** What was written instead. The recording is public, so it can be shown. */
+const notHeard = async (err) => { throw new Error(`${err.message}. Written: ${JSON.stringify((await text()).slice(-300))}`) }
 const record = () => until('the Record button', () => click('Record|Gravar'), 60_000)
 const stop = () => until('the Stop button', () => click('Stop|Parar'))
 
 await check('the app opens and shows its window', async () => {
-  page = await connect()
+  // The window can be there before its page is
+  await until('the page', async () => {
+    const found = await connect().catch(() => null)
+    if (!await found?.run("location.protocol === 'file:' && document.readyState === 'complete'", 5000).catch(() => false)) {
+      found?.close()
+      return false
+    }
+    page = found
+    return true
+  }, 60_000)
   // English, and no report about this test
   await page.run("localStorage.setItem('helper-lang', 'en'); localStorage.setItem('helper-auto-report', 'false'); setTimeout(() => location.reload(), 50)")
   await sleep(1000)
@@ -137,9 +161,9 @@ if (page) {
           await sleep(2500)
           await page.shot(`2-${muted}-muted`)
           await stop()
-          await until('the spoken words', async () => SPOKEN.test(await text()), 120_000)
+          await until('the spoken words', async () => spoken(await text()), 120_000).catch(notHeard)
           await click('Clear|Limpar')
-          await until('a clear screen', async () => !SPOKEN.test(await text()))
+          await until('a clear screen', async () => !spoken(await text()))
         } finally {
           // Otherwise a failure here would silence the next check too
           await click('Clear|Limpar')
@@ -158,7 +182,7 @@ if (page) {
       await sleep(2500)
       await page.shot('2-recording')
       await stop()
-      await until('the spoken words', async () => /^(Others|Outros): .*your country,? can do for you/im.test(await text()), 120_000)
+      await until('the spoken words', async () => spoken(linesOf(/^(Others|Outros): /i, await text())), 120_000).catch(notHeard)
       await until('the words from the mic', async () => /^(You|Você): .*meeting/im.test(await text()), 60_000)
     })
   }

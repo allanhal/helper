@@ -11,16 +11,25 @@ export const CONTEXT =
 
 // Next to the question and in its language: a small model otherwise drifts into English.
 // Copying the lines first makes it more accurate, and lets the user check the answer.
+// Without the part about advice and explanations it only repeats the conversation, or says "not mentioned".
 const ASK_PT =
-  `Responda à minha pergunta sobre a conversa acima. As falas que começam com "Você" ou "You" são minhas. ` +
-  `Use só o que foi dito nela; se não foi dito, diga que não foi mencionado. Primeiro copie em "quotes" de uma ` +
-  `a quatro falas mais importantes para a pergunta, exatamente como estão escritas. Depois escreva "answer" com ` +
-  `base nelas, em português, em uma a três frases curtas. Faça contas simples quando for preciso.\n\nPergunta: `
+  `Responda à minha pergunta, feita durante a conversa acima. As falas que começam com "Você" ou "You" são minhas.\n` +
+  `- Se pergunto o que foi dito, combinado ou decidido: use só a conversa e, se não foi dito, diga que não foi ` +
+  `mencionado. Faça contas simples quando for preciso.\n` +
+  `- Se peço explicação, opinião, ideias, ajuda ou o que responder: use o seu próprio conhecimento e a conversa como ` +
+  `contexto. Dê uma resposta concreta que eu possa usar agora, sem repetir o que já foi dito e sem dizer que não foi ` +
+  `mencionado. Não invente fatos sobre as pessoas da conversa.\n` +
+  `Primeiro copie em "quotes" até quatro falas importantes para a pergunta, exatamente como estão escritas, ou deixe ` +
+  `vazio se nenhuma ajudar. Depois escreva "answer", em português, em uma a quatro frases curtas.\n\nPergunta: `
 const ASK_EN =
-  `Answer my question about the conversation above. Lines starting with "Você" or "You" are mine. Use only what ` +
-  `was said there; if it was not said, say it was not mentioned. First copy into "quotes" the one to four lines ` +
-  `that matter most, exactly as written. Then write "answer" based on them, in English, in one to three short ` +
-  `sentences. Work out simple sums when asked.\n\nQuestion: `
+  `Answer my question, asked during the conversation above. Lines starting with "Você" or "You" are mine.\n` +
+  `- If I ask what was said, agreed or decided: use only the conversation and, if it was not said, say it was not ` +
+  `mentioned. Work out simple sums when asked.\n` +
+  `- If I ask for an explanation, an opinion, ideas, help or what to reply: use your own knowledge, with the ` +
+  `conversation as context. Give a concrete answer I can use right now, without repeating what was already said and ` +
+  `without saying it was not mentioned. Don't invent facts about the people in the conversation.\n` +
+  `First copy into "quotes" up to four lines that matter for the question, exactly as written, or leave it empty if ` +
+  `none help. Then write "answer", in English, in one to four short sentences.\n\nQuestion: `
 
 const ENGLISH = /\b(the|what|when|where|who|why|how|did|does|do|is|are|was|were|will|can|which|my|summari[sz]e|tell)\b/gi
 const PORTUGUESE = /[ãõçáéíóúâêô]|\b(o|os|as|que|qual|quais|quando|onde|quem|como|quanto|quantos|foi|eu|eles|para|por|de|da|do|resuma|tem|vai)\b/gi
