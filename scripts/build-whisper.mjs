@@ -1,11 +1,12 @@
-// Builds whisper-cli and whisper-server for macOS as self-contained binaries. Needs cmake.
+// Builds whisper-cli and whisper-server for macOS and Linux as self-contained binaries. Needs cmake.
 // Run once after `pnpm install`, before packaging.
 import { execFileSync } from 'child_process'
 import { readFileSync, writeFileSync } from 'fs'
 import path from 'path'
 import { fileURLToPath } from 'url'
 
-if (process.platform !== 'darwin') process.exit(0)
+const isMac = process.platform === 'darwin'
+if (!isMac && process.platform !== 'linux') process.exit(0)
 
 const source = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'node_modules/nodejs-whisper/cpp/whisper.cpp')
 const build = path.join(source, 'build')
@@ -83,6 +84,8 @@ patch('examples/server/server.cpp', [[
 ]])
 
 run('-S', source, '-B', build, '-DCMAKE_BUILD_TYPE=Release', '-DBUILD_SHARED_LIBS=OFF',
-  '-DGGML_METAL_EMBED_LIBRARY=ON', '-DGGML_OPENMP=OFF', '-DGGML_NATIVE=OFF', '-DWHISPER_BUILD_TESTS=OFF',
-  '-DCMAKE_OSX_DEPLOYMENT_TARGET=13.3', '-DCMAKE_OSX_ARCHITECTURES=arm64')
+  '-DGGML_OPENMP=OFF', '-DGGML_NATIVE=OFF', '-DWHISPER_BUILD_TESTS=OFF',
+  ...(isMac
+    ? ['-DGGML_METAL_EMBED_LIBRARY=ON', '-DCMAKE_OSX_DEPLOYMENT_TARGET=13.3', '-DCMAKE_OSX_ARCHITECTURES=arm64']
+    : ['-DCMAKE_EXE_LINKER_FLAGS=-static-libstdc++ -static-libgcc']))
 run('--build', build, '--target', 'whisper-cli', 'whisper-server', '-j', '8')

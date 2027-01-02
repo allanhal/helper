@@ -173,3 +173,27 @@ nsis:
   oneClick: true
   perMachine: false
   deleteAppDataOnUninstall: false
+
+# ---------------------------------------------------------------------------
+# Linux
+# ---------------------------------------------------------------------------
+linux:
+  target:
+    - target: AppImage
+      arch: x64
+    - target: deb
+      arch: x64
+  icon: build/icon.png
+  category: AudioVideo
+  executableName: meeting-helper
+  artifactName: "Meeting Helper-${version}-linux-x64.${ext}"
+  # Built by scripts/build-whisper.mjs
+  extraResources:
+    - from: "node_modules/nodejs-whisper/cpp/whisper.cpp/build/bin/whisper-cli"
+      to: "whisper/whisper-cli"
+    - from: "node_modules/nodejs-whisper/cpp/whisper.cpp/build/bin/whisper-server"
+      to: "whisper/whisper-server"
+deb:
+  packageName: meeting-helper
+  # parec and pactl record what the computer plays
+  depends: [libgtk-3-0, libnotify4, libnss3, libxss1, libxtst6, xdg-utils, libatspi2.0-0, libuuid1, libsecret-1-0, libgbm1, libasound2, pulseaudio-utils]

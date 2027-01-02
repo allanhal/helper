@@ -10,7 +10,7 @@ import os from 'os'
 import { IPC_GET_DESKTOP_SOURCE_ID, IPC_TRANSCRIBE, IPC_SAVE_FILE } from './ipc-channels.js'
 import { logger } from './logger.js'
 import { isNativeAudioAvailable, playTestSound, startNativeAudio, stopNativeAudio } from './native-audio.js'
-import { prepareWhisperServer, stopWhisperServer, transcribeWithServer } from './whisper-server.js'
+import { isWhisperReady, prepareWhisperServer, stopWhisperServer, transcribeWithServer } from './whisper-server.js'
 import type { Language } from './whisper-result.js'
 import { isInvented, isSilent } from './whisper-result.js'
 import { liveTextStatus, onLiveTextStatus, phraseHeard, pushLiveText, pushMacAudio, startLiveText, stopLiveText } from './live-text.js'
@@ -231,7 +231,7 @@ function resolveWhisperCliPath(): string {
   return ''
 }
 
-// Ships next to whisper-cli on macOS; empty when unavailable (Windows uses whisper-cli).
+// Ships next to whisper-cli on macOS and Linux; empty when unavailable (Windows uses whisper-cli).
 function resolveWhisperServerPath(): string {
   if (process.platform === 'win32') return ''
   const cli = resolveWhisperCliPath()
@@ -414,6 +414,7 @@ function createWindow() {
   // --- Security: Prevent navigation away from app ---
   mainWindow.webContents.on('will-navigate', (e, url) => {
     if (isDev && url.startsWith('http://localhost:5173')) return
+    if (url === mainWindow?.webContents.getURL()) return // the error screen's reload button
     e.preventDefault()
   })
   mainWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' as const }))
@@ -1009,7 +1010,8 @@ ipcMain.handle('prepare-transcriber', (event) => {
   spokenLanguage.clear()
   const exe = resolveWhisperServerPath()
   const name = loadConfig().selectedModels.find(n => fs.existsSync(modelFile(n)))
-  if (exe && name) {
+  // When it is already loaded, "ready" would reach the page before this reply and be undone by it
+  if (exe && name && !isWhisperReady(modelFile(name))) {
     whisperLoading = true
     prepareWhisperServer(exe, modelFile(name))
       .catch(err => logger.warn('Loading Whisper failed', err))
@@ -1029,6 +1031,8 @@ ipcMain.on('assistant:catch-up', (_e, transcript) => catchUpAssistant(transcript
 // Only the loaded engine is fast enough for this; without it, text appears when a phrase ends.
 ipcMain.handle('transcribe-draft', async (_e, samples: Float32Array, source: unknown) => {
   samplePerformance()
+  // Without a Mac's GPU, drafts would hold up the final text
+  if (process.platform !== 'darwin') return ''
   const exe = resolveWhisperServerPath()
   const available = loadConfig().selectedModels.filter(n => fs.existsSync(modelFile(n)))
   if (!exe || available.length !== 1) return ''
@@ -1242,6 +1246,7 @@ ipcMain.handle('pull-ollama-model', async (_e, modelName: string) => {
       path: '/api/pull', method: 'POST',
       headers: { 'content-type': 'application/json', 'content-length': Buffer.byteLength(body) },
     }, (res) => {
+      res.resume() // otherwise it never ends
       res.on('end', () => {
         resolve(res.statusCode === 200 ? { ok: true } : { ok: false, reason: `HTTP ${res.statusCode}` })
       })

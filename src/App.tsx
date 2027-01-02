@@ -27,7 +27,8 @@ function App() {
   const [firstRunModel, setFirstRunModel] = useState<string>('large-v3-turbo')
   const [nativeAudio, setNativeAudio] = useState<boolean | null>(null)
   const [setupDone, setSetupDone] = useStorage<boolean>('helper-audio-setup-done', false)
-  const showSetup = nativeAudio === true && !setupDone
+  // Only macOS asks for permissions
+  const showSetup = nativeAudio === true && !setupDone && window.electronAPI.platform === 'darwin'
 
   useEffect(() => {
     window.electronAPI.nativeAudioAvailable().then(setNativeAudio).catch(() => setNativeAudio(false))
@@ -390,7 +391,7 @@ function MainApp({ nativeAudio, onAudioTest }: MainAppProps) {
         </div>
 
         <AudioMeter level={audioLevel} isActive={isRecording} wide />
-        {nativeAudio && !isRecording && (
+        {nativeAudio && !isRecording && window.electronAPI.platform === 'darwin' && (
           <button
             onClick={onAudioTest}
             className="text-xs flex-shrink-0 transition-opacity hover:opacity-70"
@@ -433,7 +434,7 @@ function MainApp({ nativeAudio, onAudioTest }: MainAppProps) {
               backgroundColor: 'var(--bg-tertiary)', border: '1px solid var(--border-color)',
             }}
           >
-            {assistant.provider === 'local' ? s.ai_local : PROVIDER_NAMES[assistant.provider]}
+            {assistant.provider === 'local' ? (window.electronAPI.platform === 'darwin' ? s.ai_local : 'Local') : PROVIDER_NAMES[assistant.provider]}
           </button>
 
           <div className="relative" ref={ollamaPickerRef}>
