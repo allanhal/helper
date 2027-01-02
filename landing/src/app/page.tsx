@@ -7,7 +7,7 @@ const t = {
   en: {
     nav_download: "Download",
     nav_github: "GitHub",
-    hero_badge: "v1.7.0 — FREE",
+    hero_badge: "v1.7.1 — FREE",
     hero_title_1: "Your meetings, understood by AI.",
     hero_title_2: "Locally.",
     hero_sub: "Real-time transcription and AI analysis running on your computer. No subscriptions. Your conversations stay yours, unless you choose to use Claude or OpenAI with your own key.",
@@ -55,7 +55,7 @@ const t = {
   pt: {
     nav_download: "Baixar",
     nav_github: "GitHub",
-    hero_badge: "v1.7.0 — GRATUITO",
+    hero_badge: "v1.7.1 — GRATUITO",
     hero_title_1: "Suas reuniões, entendidas por IA.",
     hero_title_2: "Localmente.",
     hero_sub: "Transcrição em tempo real e análise por IA rodando no seu computador. Sem assinaturas. Suas conversas permanecem suas, a menos que você escolha usar Claude ou OpenAI com sua própria chave.",
@@ -104,10 +104,10 @@ const t = {
 
 type Lang = keyof typeof t;
 
-const DOWNLOAD_URL = "https://github.com/allanhal/helper/releases/download/v1.7.0/Meeting.Helper-1.7.0-arm64.dmg";
-const WINDOWS_URL = "https://github.com/allanhal/helper/releases/download/v1.7.0/Meeting.Helper-1.7.0-win-x64.exe";
-const LINUX_DEB_URL = "https://github.com/allanhal/helper/releases/download/v1.7.0/Meeting.Helper-1.7.0-linux-x64.deb";
-const LINUX_APPIMAGE_URL = "https://github.com/allanhal/helper/releases/download/v1.7.0/Meeting.Helper-1.7.0-linux-x64.AppImage";
+const DOWNLOAD_URL = "https://github.com/allanhal/helper/releases/download/v1.7.1/Meeting.Helper-1.7.1-arm64.dmg";
+const WINDOWS_URL = "https://github.com/allanhal/helper/releases/download/v1.7.1/Meeting.Helper-1.7.1-win-x64.exe";
+const LINUX_DEB_URL = "https://github.com/allanhal/helper/releases/download/v1.7.1/Meeting.Helper-1.7.1-linux-x64.deb";
+const LINUX_APPIMAGE_URL = "https://github.com/allanhal/helper/releases/download/v1.7.1/Meeting.Helper-1.7.1-linux-x64.AppImage";
 const REPO_URL = "https://github.com/allanhal/helper";
 
 function AppleIcon({ className }: { className?: string }) {
@@ -355,7 +355,7 @@ export default function Home() {
             <span>{s.req_ollama}</span>
           </div>
           <div className="mt-4">
-            <span className="inline-block rounded-full border border-white/10 bg-white/5 px-3 py-1 text-xs font-mono text-zinc-400">v1.7.0</span>
+            <span className="inline-block rounded-full border border-white/10 bg-white/5 px-3 py-1 text-xs font-mono text-zinc-400">v1.7.1</span>
           </div>
         </div>
       </section>
