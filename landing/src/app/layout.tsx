@@ -16,7 +16,7 @@ export const metadata: Metadata = {
   metadataBase: new URL("https://helper.app"),
   title: "Meeting Helper — AI Meeting Assistant",
   description:
-    "Real-time meeting transcription and AI analysis that runs 100% locally on your Mac. No cloud, your audio and transcripts never leave your machine. Powered by Whisper and Ollama.",
+    "Real-time meeting transcription and AI analysis that runs locally by default on your Mac. Your audio never leaves your machine. Powered by Whisper and Ollama.",
   keywords: [
     "meeting assistant",
     "transcription",
@@ -36,7 +36,7 @@ export const metadata: Metadata = {
   openGraph: {
     title: "Meeting Helper — AI Meeting Assistant",
     description:
-      "Real-time meeting transcription and AI analysis that runs 100% locally. No cloud, your audio and transcripts never leave your machine.",
+      "Real-time meeting transcription and AI analysis that runs locally by default. Your audio never leaves your machine.",
     type: "website",
     locale: "en_US",
     siteName: "Meeting Helper",
@@ -53,7 +53,7 @@ export const metadata: Metadata = {
     card: "summary_large_image",
     title: "Meeting Helper — AI Meeting Assistant",
     description:
-      "Real-time meeting transcription and AI analysis that runs 100% locally.",
+      "Real-time meeting transcription and AI analysis that runs locally by default.",
     images: ["/screenshot.jpg"],
   },
 };
