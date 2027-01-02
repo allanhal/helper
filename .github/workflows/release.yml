@@ -9,8 +9,26 @@ permissions:
   contents: write
 
 jobs:
-  build-mac:
-    runs-on: macos-latest
+  # Normally there already: scripts/release.mjs creates it with the signed DMG
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: gh release view "$GITHUB_REF_NAME" || gh release create "$GITHUB_REF_NAME" --title "Meeting Helper $GITHUB_REF_NAME" --notes ""
+
+  # Each one adds its own files, so a busy or failed platform doesn't hold up the others
+  build:
+    needs: release
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: macos-latest, target: mac }
+          - { os: windows-latest, target: win }
+          - { os: ubuntu-22.04, target: linux }
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v5
 
@@ -27,65 +45,21 @@ jobs:
         run: pnpm build
 
       - name: Build Whisper
+        if: matrix.target != 'win' # ships prebuilt in whisper-win/
         run: pnpm build:whisper
 
-      - name: Package DMG
-        run: pnpm exec electron-builder --mac --publish never
+      - name: Package
+        run: pnpm exec electron-builder --${{ matrix.target }} --publish never
 
-      - name: Upload artifact
-        uses: actions/upload-artifact@v5
-        with:
-          name: release-mac
-          path: release/*.dmg
-
-  build-win:
-    runs-on: windows-latest
-    steps:
-      - uses: actions/checkout@v5
-
-      - run: corepack enable
-
-      - uses: actions/setup-node@v5
-        with:
-          node-version: 22
-
-      - name: Install dependencies
-        run: pnpm install
-
-      - name: Build
-        run: pnpm build
-
-      - name: Package NSIS installer
-        run: pnpm exec electron-builder --win --publish never
-
-      - name: Upload artifact
-        uses: actions/upload-artifact@v5
-        with:
-          name: release-win
-          path: release/*.exe
-
-  create-release:
-    needs: [build-mac, build-win]
-    runs-on: ubuntu-latest
-    steps:
-      - name: Download macOS artifact
-        uses: actions/download-artifact@v5
-        with:
-          name: release-mac
-          path: artifacts/
-
-      - name: Download Windows artifact
-        uses: actions/download-artifact@v5
-        with:
-          name: release-win
-          path: artifacts/
-
-      - name: Create GitHub Release
+      - name: Add to the release
         uses: softprops/action-gh-release@v2
         with:
-          draft: false
-          generate_release_notes: false
           # Keep a DMG uploaded from a Mac with the signing certificate: CI can only sign
           # ad-hoc, which makes macOS forget permissions after every update.
           overwrite_files: false
-          files: artifacts/*
+          fail_on_unmatched_files: false
+          files: |
+            release/*.dmg
+            release/*win-x64.exe
+            release/*.AppImage
+            release/*.deb

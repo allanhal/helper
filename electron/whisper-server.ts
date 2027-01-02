@@ -26,6 +26,7 @@ interface Server {
 
 let server: Promise<Server> | null = null
 let running: ChildProcess | null = null
+let ready: Server | null = null
 
 export function freePort(): Promise<number> {
   return new Promise((resolve, reject) => {
@@ -82,11 +83,14 @@ async function launch(exe: string, modelPath: string): Promise<Server> {
   throw new Error('whisper-server start timed out')
 }
 
+/** Whether phrases can be sent right now */
+export const isWhisperReady = (modelPath: string) => running !== null && ready?.child === running && ready.modelPath === modelPath
+
 export async function prepareWhisperServer(exe: string, modelPath: string): Promise<Server> {
   const existing = await server?.catch(() => null)
   if (existing?.modelPath === modelPath && existing.child === running) return existing
   if (existing) stopWhisperServer()
-  server ??= launch(exe, modelPath).catch(err => { server = null; throw err })
+  server ??= launch(exe, modelPath).then(started => (ready = started), err => { server = null; throw err })
   return server
 }
 

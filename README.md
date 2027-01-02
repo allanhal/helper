@@ -1,11 +1,11 @@
 # Meeting Helper
 
-A macOS desktop app that captures microphone + system audio, transcribes locally with Whisper (plus NVIDIA Nemotron 3.5 Streaming through FluidAudio for live words on Apple Silicon), and uses Ollama LLM for real-time Q&A detection. Audio never leaves your machine, and neither do transcripts unless you choose to answer questions through Claude or OpenAI with your own API key (off by default). The app sends speed, error and hardware reports automatically; you can turn that off under Report.
+A desktop app for macOS, Windows and Linux that captures microphone + system audio, transcribes locally with Whisper (plus NVIDIA Nemotron 3.5 Streaming through FluidAudio for live words on Apple Silicon), and uses Ollama LLM for real-time Q&A detection. Audio never leaves your machine, and neither do transcripts unless you choose to answer questions through Claude or OpenAI with your own API key (off by default). The app sends speed, error and hardware reports automatically; you can turn that off under Report.
 
 ![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)
 ![CI](https://github.com/allanhal/helper/actions/workflows/ci.yml/badge.svg)
-![Version](https://img.shields.io/badge/version-v1.0.17-green.svg)
-![Platform](https://img.shields.io/badge/platform-macOS-lightgrey.svg)
+![Version](https://img.shields.io/badge/version-latest-green.svg)
+![Platform](https://img.shields.io/badge/platform-macOS%20%7C%20Windows%20%7C%20Linux-lightgrey.svg)
 
 <!-- TODO: Add app screenshot -->
 
@@ -23,7 +23,9 @@ A macOS desktop app that captures microphone + system audio, transcribes locally
 
 ## Download
 
-Download the latest DMG from [Releases](https://github.com/allanhal/helper/releases) or from [meetinghelper.vercel.app](https://meetinghelper.vercel.app).
+Download the latest version from [Releases](https://github.com/allanhal/helper/releases/latest) or from [helper.allanpinheiro.com](https://helper.allanpinheiro.com): a DMG for Macs with Apple Silicon, an installer for Windows, and a `.deb` or AppImage for Linux (x64).
+
+Live words, telling people apart and the built-in question model need Apple Silicon. On Windows and Linux text appears when each phrase ends, and it is slower because Whisper runs on the processor.
 
 On first run, the app downloads the `large-v3-turbo` Whisper model (~1.6GB) automatically.
 
@@ -38,9 +40,9 @@ The app prompts on first use.
 
 ## Requirements
 
-- **macOS** 12+
+- **macOS** 14.2+ on Apple Silicon, **Windows** 10+ or **Ubuntu** 22.04+ (Linux needs PulseAudio or PipeWire, and `pulseaudio-utils`)
 - **8GB+ RAM** recommended
-- **Ollama** installed and running ([ollama.com](https://ollama.com))
+- **Ollama** ([ollama.com](https://ollama.com)) for automatic questions and answers; optional on Apple Silicon
 
 ## Development
 

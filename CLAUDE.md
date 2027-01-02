@@ -40,6 +40,7 @@ A PostToolUse hook in `.claude/settings.json` runs this automatically after each
 
 - `native/audio-helper/main.swift` captures system audio (Core Audio tap) and the mic as **separate tracks**: mic = "You", system = "Others". `electron/native-audio.ts` runs it.
 - Windows and older macOS use the browser capture path in `useAudioCapture.ts`. Keep it working.
+- Linux uses `electron/linux-audio-helper.ts` (`parec`, for PulseAudio and PipeWire) as its own process with the same protocol, so it also gets separate tracks. Live words, telling people apart and the local question model are only for Apple Silicon.
 - Permissions: Microphone and System Audio Recording. Screen Recording and Accessibility are not needed. The Info.plist key must be `NSAudioCaptureUsageDescription`; without it macOS delivers silence and no error.
 - Permissions are tied to the app's signature. `build/sign-mac.cjs` uses the local "Meeting Helper Local Signing" certificate when present, so they survive rebuilds.
 - Run `pnpm build:whisper` once after install (needs cmake): without it the packaged app has no speech engine. `electron/whisper-server.ts` keeps Whisper loaded; `whisper-cli` is the fallback.
@@ -187,45 +188,23 @@ This project follows [Semantic Versioning](https://semver.org/) — `MAJOR.MINOR
 
 ## Release & Distribution
 
-### One-Command Release
+Run on the Mac that has the signing certificate, with everything committed:
 
 ```bash
-source landing/.env.local && pnpm release
+pnpm release            # patch; or --minor, --major
+pnpm ship               # deploys the website to the homelab
 ```
 
-This runs `scripts/release.mjs` which does everything:
-1. Bumps patch version automatically
-2. Builds frontend + electron
-3. Packages DMG via electron-builder
-4. Uploads DMG to Vercel Blob (versioned filename, e.g. `Meeting Helper-1.0.15-arm64.dmg`)
-5. Updates landing page `DOWNLOAD_URL` and version badges
-6. Commits and pushes (triggers Vercel auto-deploy to meetinghelper.vercel.app)
+`scripts/release.mjs` builds the signed DMG, creates the GitHub release with it, waits for `.github/workflows/release.yml` to add the Windows and Linux files, then points the website at them. If GitHub was busy and it gave up waiting, run `pnpm release --website-only` once the files are there.
 
-### Prerequisites
-
-- **Blob token**: `cd landing && vercel env pull .env.local --environment production`
-- The `.env.local` file contains `BLOB_READ_WRITE_TOKEN` needed for uploads
-
-### Manual Steps (if needed)
-
-```bash
-pnpm dist                                     # build + package DMG only (no upload)
-source landing/.env.local && node scripts/upload-dmg.mjs "release/Meeting Helper-<ver>-arm64.dmg"
-```
-
-`scripts/upload-dmg.mjs` deletes old DMGs from blob, uploads with versioned filename, and updates landing page DOWNLOAD_URL automatically.
-
-**Note**: Releases are also available on [GitHub Releases](https://github.com/allanhal/helper/releases). The release script publishes to Vercel Blob for the landing page download link, but tagged releases on GitHub serve as an additional distribution channel and provide release notes history.
+All installers live on [GitHub Releases](https://github.com/allanhal/helper/releases). `upload-dmg.mjs` and `upload-installer.mjs` (Vercel Blob) are no longer used.
 
 ---
 
 ## Landing Page Rules
 
 - Repo is public (Apache 2.0). GitHub links are allowed.
-- Mac DMG download: direct Vercel Blob URL (updated automatically by release script).
-- Windows installer download: link to GitHub Releases latest (`https://github.com/allanhal/helper/releases/latest`) since `.exe` artifacts live there.
-
-<!-- TODO: When the repo goes public, revisit these rules — the landing page should then link to the GitHub repo and may reference open source status. Until then, keep the rules above strictly enforced. -->
+- Downloads link straight to the files of one GitHub release (updated by the release script). Check that they exist before deploying.
 
 ---
 
@@ -243,4 +222,4 @@ source landing/.env.local && node scripts/upload-dmg.mjs "release/Meeting Helper
 - **Roadmap**: https://github.com/users/allanhal/projects/1
 - **Contributing**: External contributions must follow the guidelines in `CONTRIBUTING.md`. Review that file before submitting or reviewing PRs.
 - **PR review checklist**: When reviewing pull requests, verify that CI passes — this includes lint, typecheck, and build steps.
-- **Testing**: Automated tests are on the roadmap. Currently the project relies on typecheck-only verification (`pnpm tsc --noEmit`). When tests are added, this section should be updated with run commands and coverage expectations.
+- **Testing**: `pnpm test`. `.github/workflows/e2e.yml` installs the packaged app on Windows and Ubuntu and uses it with virtual sound devices (`scripts/e2e.mjs`). It plays sound, so never run it directly on this Mac; for Linux use a container with `scripts/e2e-linux.sh`.

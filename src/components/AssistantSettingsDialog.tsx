@@ -90,7 +90,7 @@ export function AssistantSettingsDialog({ onClose }: { onClose: () => void }) {
               style={{ border: `1px solid ${p === provider ? 'var(--color-primary)' : 'var(--border-color)'}` }}
             >
               <input type="radio" name="provider" value={p} checked={p === provider} onChange={() => choose(p)} />
-              {p === 'local' ? s.ai_local : PROVIDER_NAMES[p]}
+              {p === 'local' ? (window.electronAPI.platform === 'darwin' ? s.ai_local : 'Local') : PROVIDER_NAMES[p]}
             </label>
           ))}
         </fieldset>

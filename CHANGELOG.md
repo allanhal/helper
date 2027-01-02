@@ -6,6 +6,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- Linux version (AppImage and .deb, x64). It records the computer's sound and the mic as separate tracks
+
+### Fixed
+
+- Downloading an Ollama model from the app never finished
+- Recording stayed blocked at "Preparing the speech models" after the page reloaded, and the error screen's reload button left a blank window
+
 ## [1.6.0] - 2027-01-01
 
 ### Added

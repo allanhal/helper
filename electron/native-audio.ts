@@ -6,7 +6,8 @@ import { fileURLToPath } from 'url'
 import { recordEvent } from './diagnostics.js'
 import { logger } from './logger.js'
 
-// Runs native/audio-helper, which captures system audio and the built-in mic without any audio driver.
+// Runs native/audio-helper (macOS) or linux-audio-helper, which capture system audio and the built-in mic
+// without any audio driver.
 // See main.swift for the stdout protocol.
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
@@ -44,7 +45,19 @@ function helperPath(): string {
     : path.join(__dirname, '../native/audio-helper/build/audio-helper')
 }
 
+const hasCommand = (name: string) =>
+  (process.env.PATH ?? '').split(path.delimiter).some((dir) => dir !== '' && fs.existsSync(path.join(dir, name)))
+
+function spawnHelper(): ChildProcess {
+  const stdio: ['pipe', 'pipe', 'pipe'] = ['pipe', 'pipe', 'pipe']
+  if (process.platform !== 'linux') return spawn(helperPath(), [], { stdio })
+  return spawn(process.execPath, [path.join(__dirname, 'linux-audio-helper.js')], {
+    stdio, env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' },
+  })
+}
+
 export function isNativeAudioAvailable(): boolean {
+  if (process.platform === 'linux') return hasCommand('parec') && hasCommand('pactl')
   if (process.platform !== 'darwin') return false
   const [major, minor = 0] = process.getSystemVersion().split('.').map(Number)
   return (major > 14 || (major === 14 && minor >= 2)) && fs.existsSync(helperPath())
@@ -93,7 +106,7 @@ function handleEvent(session: Session, raw: string) {
 export function startNativeAudio(target: WebContents, stallRestarts = 0): Promise<NativeAudioStatus> {
   stopNativeAudio()
   return new Promise(resolve => {
-    const child = spawn(helperPath(), [], { stdio: ['pipe', 'pipe', 'pipe'] })
+    const child = spawnHelper()
     const now = Date.now()
     const status: NativeAudioStatus = { system: false, mic: false, errors: {} }
     const session: Session = {
@@ -106,7 +119,7 @@ export function startNativeAudio(target: WebContents, stallRestarts = 0): Promis
     current = session
 
     let buffer = Buffer.alloc(0)
-    child.stdout.on('data', (data: Buffer) => {
+    child.stdout?.on('data', (data: Buffer) => {
       buffer = Buffer.concat([buffer, data])
       while (buffer.length >= 5) {
         const length = buffer.readUInt32LE(1)
@@ -124,8 +137,8 @@ export function startNativeAudio(target: WebContents, stallRestarts = 0): Promis
         else if (type === 'j') handleEvent(session, payload.toString())
       }
     })
-    child.stderr.on('data', (d: Buffer) => logger.warn('Audio helper stderr', d.toString().slice(0, 500)))
-    child.stdin.on('error', () => { /* helper already gone */ })
+    child.stderr?.on('data', (d: Buffer) => logger.warn('Audio helper stderr', d.toString().slice(0, 500)))
+    child.stdin?.on('error', () => { /* helper already gone */ })
 
     const ended = (reason: string) => {
       clearInterval(session.watchdog)

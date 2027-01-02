@@ -1,0 +1,143 @@
+name: End-to-end
+
+# Installs the packaged app on Windows and Linux and uses it like a person would:
+# scripts/e2e.mjs records sound from virtual devices and checks text, database and Ollama.
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+env:
+  E2E_OLLAMA: qwen2.5:0.5b
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+      - run: corepack enable
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - run: pnpm install
+      - run: pnpm build
+      - run: pnpm exec electron-builder --win --publish never
+
+      - name: Install the app
+        shell: pwsh
+        run: |
+          # Test runs must not send reports
+          Add-Content "$env:SystemRoot\System32\drivers\etc\hosts" "`n127.0.0.1 helper.allanpinheiro.com"
+          $setup = Get-ChildItem release\*.exe | Select-Object -First 1
+          Start-Process $setup.FullName -ArgumentList '/S' -Wait
+          $exe = Get-ChildItem "$env:LOCALAPPDATA\Programs" -Recurse -Filter 'Meeting Helper.exe' | Select-Object -First 1
+          if (-not $exe) { throw 'The app was not installed' }
+          "APP_EXE=$($exe.FullName)" >> $env:GITHUB_ENV
+
+      # Virtual speakers and mic, for the test machine only
+      - uses: LABSN/sound-ci-helpers@55846af113d30a2e6aa99be178b41a59ea92c759
+
+      - name: Install Ollama
+        timeout-minutes: 8
+        shell: pwsh
+        run: |
+          Invoke-WebRequest https://ollama.com/download/OllamaSetup.exe -OutFile "$env:RUNNER_TEMP\OllamaSetup.exe"
+          # It opens Ollama at the end, so waiting for it to finish would never end
+          Start-Process "$env:RUNNER_TEMP\OllamaSetup.exe" -ArgumentList '/VERYSILENT', '/NORESTART'
+          foreach ($i in 1..90) {
+            try { Invoke-RestMethod http://127.0.0.1:11434/api/version -TimeoutSec 2; break } catch { Start-Sleep 2 }
+            if ($i -eq 90) { throw 'Ollama did not start' }
+          }
+          "$env:LOCALAPPDATA\Programs\Ollama" >> $env:GITHUB_PATH
+
+      - name: Use the app
+        timeout-minutes: 10
+        shell: pwsh
+        run: node scripts/e2e.mjs $env:APP_EXE
+
+      - name: Uninstall the app
+        shell: pwsh
+        run: |
+          $dir = Split-Path $env:APP_EXE
+          $uninstaller = Get-ChildItem $dir -Filter 'Uninstall*.exe' | Select-Object -First 1
+          Start-Process $uninstaller.FullName -ArgumentList '/S' -Wait
+          foreach ($i in 1..30) { if (-not (Test-Path $env:APP_EXE)) { break }; Start-Sleep 1 }
+          if (Test-Path $env:APP_EXE) { throw 'The app is still installed' }
+          $left = Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*' | Where-Object DisplayName -like 'Meeting Helper*'
+          if ($left) { throw 'Windows still lists the app as installed' }
+
+      - uses: actions/upload-artifact@v5
+        if: always()
+        with:
+          name: e2e-windows
+          path: e2e-results/
+
+  linux-build:
+    # The oldest supported Ubuntu, so the speech engine also runs on newer ones
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - run: corepack enable
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - run: pnpm install
+      - run: pnpm build
+      - run: pnpm build:whisper
+      - run: pnpm exec electron-builder --linux --publish never
+      - uses: actions/upload-artifact@v5
+        with:
+          name: linux-packages
+          path: |
+            release/*.deb
+            release/*.AppImage
+
+  linux:
+    needs: linux-build
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-22.04, package: AppImage }
+          - { os: ubuntu-22.04, package: deb }
+          - { os: ubuntu-24.04, package: deb }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - run: corepack enable
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v5
+        with:
+          name: linux-packages
+          path: release
+      - name: Install the app
+        run: |
+          echo '127.0.0.1 helper.allanpinheiro.com' | sudo tee -a /etc/hosts
+          sudo apt-get update
+          sudo apt-get install -y xvfb dbus-x11 pulseaudio pulseaudio-utils espeak-ng
+          if [ "${{ matrix.package }}" = deb ]; then
+            sudo apt-get install -y ./release/*.deb
+            echo "APP_EXE=/usr/bin/meeting-helper" >> "$GITHUB_ENV"
+          else
+            sudo apt-get install -y libfuse2
+            chmod +x release/*.AppImage
+            echo "APP_EXE=$(ls "$PWD"/release/*.AppImage)" >> "$GITHUB_ENV"
+          fi
+          curl -fsSL https://ollama.com/install.sh | sh
+      - name: Use the app
+        run: bash scripts/e2e-linux.sh "$APP_EXE"
+      - name: Uninstall the app
+        if: matrix.package == 'deb'
+        run: |
+          sudo apt-get remove -y meeting-helper
+          ! test -e /usr/bin/meeting-helper
+      - uses: actions/upload-artifact@v5
+        if: always()
+        with:
+          name: e2e-${{ matrix.os }}-${{ matrix.package }}
+          path: e2e-results/
