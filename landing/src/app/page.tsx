@@ -44,7 +44,7 @@ const t = {
     download_title: "Download Meeting Helper",
     download_sub: "Free and private. macOS and Windows (pre-alpha).",
     req_title: "Requirements",
-    req_macos: "Apple Silicon, macOS 14.2+ / Windows 10+",
+    req_macos: "Apple Silicon, macOS 14.2+ / Windows 10+ / Ubuntu 22.04+",
     req_ram: "8 GB+ RAM",
     req_ollama: "Ollama (optional on Mac)",
     footer_built: "Made free by",
@@ -92,7 +92,7 @@ const t = {
     download_title: "Baixar o Meeting Helper",
     download_sub: "Gratuito e privado. macOS e Windows (pré-alpha).",
     req_title: "Requisitos",
-    req_macos: "Apple Silicon, macOS 14.2+ / Windows 10+",
+    req_macos: "Apple Silicon, macOS 14.2+ / Windows 10+ / Ubuntu 22.04+",
     req_ram: "8 GB+ de RAM",
     req_ollama: "Ollama (opcional no Mac)",
     footer_built: "Feito de graça por",
@@ -106,6 +106,8 @@ type Lang = keyof typeof t;
 
 const DOWNLOAD_URL = "https://github.com/allanhal/helper/releases/download/v1.6.0/Meeting.Helper-1.6.0-arm64.dmg";
 const WINDOWS_URL = "https://github.com/allanhal/helper/releases/download/v1.0.30/Meeting.Helper-1.0.30-win-x64.exe";
+const LINUX_DEB_URL = "https://github.com/allanhal/helper/releases/download/v1.6.0/Meeting.Helper-1.6.0-linux-x64.deb";
+const LINUX_APPIMAGE_URL = "https://github.com/allanhal/helper/releases/download/v1.6.0/Meeting.Helper-1.6.0-linux-x64.AppImage";
 const REPO_URL = "https://github.com/allanhal/helper";
 
 function AppleIcon({ className }: { className?: string }) {
@@ -200,6 +202,12 @@ export default function Home() {
               {s.download_win}
             </a>
           </div>
+          <p className="mt-4 text-sm text-zinc-400">
+            Linux:{" "}
+            <a href={LINUX_DEB_URL} className="text-accent underline hover:text-accent-hover">.deb (Ubuntu, Debian)</a>
+            {" · "}
+            <a href={LINUX_APPIMAGE_URL} className="text-accent underline hover:text-accent-hover">AppImage</a>
+          </p>
 
           <Image src="/screenshot.jpg" alt="Helper app" width={1920} height={1080} className="mx-auto mt-14 w-full max-w-4xl rounded-xl" priority />
         </div>
@@ -333,6 +341,12 @@ export default function Home() {
               {s.download_win}
             </a>
           </div>
+          <p className="mt-4 text-sm text-zinc-400">
+            Linux:{" "}
+            <a href={LINUX_DEB_URL} className="text-accent underline hover:text-accent-hover">.deb (Ubuntu, Debian)</a>
+            {" · "}
+            <a href={LINUX_APPIMAGE_URL} className="text-accent underline hover:text-accent-hover">AppImage</a>
+          </p>
           <div className="mt-6 flex flex-wrap items-center justify-center gap-x-6 gap-y-2 text-sm text-zinc-500">
             <span>{s.req_macos}</span>
             <span className="hidden sm:inline">|</span>
@@ -341,7 +355,7 @@ export default function Home() {
             <span>{s.req_ollama}</span>
           </div>
           <div className="mt-4">
-            <span className="inline-block rounded-full border border-white/10 bg-white/5 px-3 py-1 text-xs font-mono text-zinc-400">Mac v1.6.0 · Windows v1.0.30</span>
+            <span className="inline-block rounded-full border border-white/10 bg-white/5 px-3 py-1 text-xs font-mono text-zinc-400">v1.6.0</span>
           </div>
         </div>
       </section>
