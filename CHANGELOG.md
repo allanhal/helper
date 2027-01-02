@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [1.7.0] - 2027-01-02
+
 ### Added
 
 - Linux version (AppImage and .deb, x64). It records the computer's sound and the mic as separate tracks
