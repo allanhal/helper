@@ -31,7 +31,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   transcribeDraft: (samples, source) => ipcRenderer.invoke('transcribe-draft', samples, source),
   transcribe: (samples, source, waitedMs, id) => ipcRenderer.invoke('transcribe', samples, source, waitedMs, id),
   mergeTranscripts: (results) => ipcRenderer.invoke('merge-transcripts', results),
-  saveFile: (content) => ipcRenderer.invoke('save-file', content),
+  saveFile: (content, format) => ipcRenderer.invoke('save-file', content, format),
   openScreenRecordingSettings: () => ipcRenderer.invoke('open-screen-recording-settings'),
   getPermissionStatus: () => ipcRenderer.invoke('get-permission-status'),
   // Native audio (macOS 14.2+)
@@ -102,6 +102,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   prepareAssistant: () => ipcRenderer.invoke('assistant:prepare'),
   downloadAssistant: () => ipcRenderer.invoke('assistant:download'),
   askAssistant: (question, transcript) => ipcRenderer.invoke('assistant:ask', question, transcript),
+  summarize: (transcript) => ipcRenderer.invoke('assistant:summarize', transcript),
   getAssistantSettings: () => ipcRenderer.invoke('assistant:settings'),
   saveAssistantSettings: (input) => ipcRenderer.invoke('assistant:save-settings', input),
   forgetAssistantKey: (provider) => ipcRenderer.invoke('assistant:forget-key', provider),

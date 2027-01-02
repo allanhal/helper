@@ -9,11 +9,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Added
 
 - Linux version (AppImage and .deb, x64). It records the computer's sound and the mic as separate tracks
+- Summary button: writes what was said, decided, promised and left open, on your Mac with Gemma 4 E4B, or with Ollama, Claude or OpenAI
+- Save as text, Markdown, PDF or subtitles, with the summary if you wrote one
+
+### Changed
+
+- Questions are answered by Gemma 4 E4B (5.0 GB) instead of Qwen3.5 2B on Macs with 16 GB or more: 36 of 36 test questions right, up from 32. The one you have keeps working until you choose to download it
+- The default Ollama model is now `qwen3.5:4b`
 
 ### Fixed
 
 - Downloading an Ollama model from the app never finished
 - Recording stayed blocked at "Preparing the speech models" after the page reloaded, and the error screen's reload button left a blank window
+- Cancelling a save showed an error
 
 ## [1.6.0] - 2027-01-01
 

@@ -1,3 +1,5 @@
+import { useEffect, useRef, useState } from 'react'
+import type { ExportFormat } from '../utils/export'
 import { useI18n } from '../i18n'
 import type { Lang } from '../i18n'
 
@@ -9,7 +11,8 @@ interface ToolbarProps {
   onStart: () => void | Promise<void>
   onStop: () => void
   onClear: () => void
-  onSave: () => void
+  onSave: (format: ExportFormat) => void
+  onSummary: () => void
   onToggleHistory: () => void
   historyOpen: boolean
   disabled?: boolean
@@ -18,6 +21,8 @@ interface ToolbarProps {
   onFontSizeReset: () => void
   onFontSizeIncrease: () => void
 }
+
+const FORMATS: ExportFormat[] = ['txt', 'md', 'pdf', 'srt']
 
 const LANGS: { value: Lang; flag: string; label: string }[] = [
   { value: 'en', flag: '🇺🇸', label: 'EN' },
@@ -31,6 +36,7 @@ export const Toolbar = ({
   onStop,
   onClear,
   onSave,
+  onSummary,
   onToggleHistory,
   historyOpen,
   disabled = false,
@@ -40,6 +46,20 @@ export const Toolbar = ({
   onFontSizeIncrease,
 }: ToolbarProps) => {
   const { s, lang, setLang } = useI18n()
+  const [choosingFormat, setChoosingFormat] = useState(false)
+  const formatsRef = useRef<HTMLDivElement | null>(null)
+
+  useEffect(() => {
+    if (!choosingFormat) return
+    const onClick = (event: MouseEvent) => { if (!formatsRef.current?.contains(event.target as Node | null)) setChoosingFormat(false) }
+    const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') setChoosingFormat(false) }
+    document.addEventListener('click', onClick, { capture: true })
+    document.addEventListener('keydown', onKey)
+    return () => {
+      document.removeEventListener('click', onClick, { capture: true })
+      document.removeEventListener('keydown', onKey)
+    }
+  }, [choosingFormat])
 
   return (
     <div
@@ -73,8 +93,8 @@ export const Toolbar = ({
           <line x1="12" y1="19" x2="12" y2="23" stroke="currentColor" strokeWidth="2" strokeLinecap="round"/>
           <line x1="8" y1="23" x2="16" y2="23" stroke="currentColor" strokeWidth="2" strokeLinecap="round"/>
         </svg>
-        <span className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>{s.app_name}</span>
-        <span className="text-xs" style={{ color: 'var(--text-secondary)', opacity: 0.7 }}>v{__APP_VERSION__}</span>
+        <span className="text-sm font-semibold whitespace-nowrap max-[900px]:hidden" style={{ color: 'var(--text-primary)' }}>{s.app_name}</span>
+        <span className="text-xs whitespace-nowrap" style={{ color: 'var(--text-secondary)', opacity: 0.7 }}>v{__APP_VERSION__}</span>
       </div>
 
       {/* Center: primary record/stop button */}
@@ -146,7 +166,7 @@ export const Toolbar = ({
         style={{ WebkitAppRegion: 'no-drag', width: 'auto', minWidth: 160 } as React.CSSProperties}
       >
         {/* Font size controls — segmented group */}
-        <div className="flex rounded-md overflow-hidden" style={{ border: '1px solid var(--border-color)', backgroundColor: 'var(--bg-tertiary)' }}>
+        <div className="flex rounded-md overflow-hidden max-[700px]:hidden" style={{ border: '1px solid var(--border-color)', backgroundColor: 'var(--bg-tertiary)' }}>
           <button
             onClick={onFontSizeDecrease}
             title={s.tip_decrease_font}
@@ -176,14 +196,46 @@ export const Toolbar = ({
           {s.btn_clear}
         </button>
         <button
-          onClick={onSave}
+          onClick={onSummary}
           disabled={disabled}
           className="px-3 py-1 text-xs rounded-md font-medium transition-opacity hover:opacity-70
             disabled:opacity-40 disabled:cursor-not-allowed"
-          style={{ color: '#60aeff', backgroundColor: 'var(--bg-tertiary)', border: '1px solid var(--border-color)' }}
+          style={{ color: 'var(--text-primary)', backgroundColor: 'var(--bg-tertiary)', border: '1px solid var(--border-color)' }}
         >
-          {s.btn_save}
+          {s.btn_summary}
         </button>
+        <div className="relative" ref={formatsRef}>
+          <button
+            onClick={() => setChoosingFormat((v) => !v)}
+            disabled={disabled}
+            aria-haspopup="menu"
+            aria-expanded={choosingFormat}
+            className="px-3 py-1 text-xs rounded-md font-medium transition-opacity hover:opacity-70
+              disabled:opacity-40 disabled:cursor-not-allowed"
+            style={{ color: '#60aeff', backgroundColor: 'var(--bg-tertiary)', border: '1px solid var(--border-color)' }}
+          >
+            {s.btn_save}
+          </button>
+          {choosingFormat && (
+            <div
+              role="menu"
+              className="absolute right-0 mt-1 py-1 rounded-md shadow-lg z-50 flex flex-col"
+              style={{ backgroundColor: 'var(--bg-secondary)', border: '1px solid var(--border-color)' }}
+            >
+              {FORMATS.map((format) => (
+                <button
+                  key={format}
+                  role="menuitem"
+                  onClick={() => { setChoosingFormat(false); onSave(format) }}
+                  className="px-3 py-1.5 text-xs text-left whitespace-nowrap transition-opacity hover:opacity-70"
+                  style={{ color: 'var(--text-primary)' }}
+                >
+                  {s.export_formats[format]}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
 
         <button
           onClick={onToggleHistory}

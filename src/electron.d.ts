@@ -13,11 +13,16 @@ declare global {
     /** Share downloaded, 0 to 1 */
     done: number
     provider: AssistantProvider
+    /** Size of the recommended model */
+    downloadGb: number
+    /** A better model than the one in use: not downloaded yet, or the share downloaded so far */
+    upgrade: 'available' | number | null
   }
 
   type CloudProvider = 'claude' | 'openai'
   type AssistantProvider = 'local' | CloudProvider
   type CloudError = 'key' | 'credit' | 'limit' | 'model' | 'offline' | 'rejected' | 'failed'
+  type SummaryError = CloudError | 'no-model'
   type SettingsProblem = CloudError | 'endpoint' | 'missing-key' | 'storage'
 
   interface AssistantSettings {
@@ -170,7 +175,7 @@ declare global {
     transcribeDraft: (samples: Float32Array, source?: AudioSource) => Promise<string>
     transcribe: (samples: Float32Array, source?: AudioSource, waitedMs?: number, id?: number) => Promise<TranscribeResult[]>
     mergeTranscripts: (results: TranscribeResult[]) => Promise<{ ok: boolean; reason?: string }>
-    saveFile: (content: string) => Promise<boolean>
+    saveFile: (content: string, format: 'txt' | 'md' | 'pdf' | 'srt') => Promise<'saved' | 'cancelled' | 'failed'>
     openScreenRecordingSettings: () => Promise<void>
     getPermissionStatus: () => Promise<{ mic: string; screen: string }>
     // Native audio (macOS 14.2+)
@@ -212,6 +217,8 @@ declare global {
     prepareAssistant: () => Promise<AssistantStatus>
     downloadAssistant: () => Promise<void>
     askAssistant: (question: string, transcript: string) => Promise<AssistantAnswer | { error: CloudError } | null>
+    /** Null when another request replaced it */
+    summarize: (transcript: string) => Promise<{ text: string } | { error: SummaryError } | null>
     getAssistantSettings: () => Promise<AssistantSettings>
     /** Tries the key first. An empty key keeps the saved one. Resolves to what is wrong, or null. */
     saveAssistantSettings: (input: { provider: AssistantProvider; endpoint?: string; model?: string; key?: string }) => Promise<SettingsProblem | null>

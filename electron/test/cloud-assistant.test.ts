@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { createServer, type Server } from 'http'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { askCloud, cleanEndpoint, errorCode, type CloudConfig } from '../cloud-assistant'
+import { askCloud, cleanEndpoint, errorCode, summarizeCloud, type CloudConfig } from '../cloud-assistant'
 
 describe('cleanEndpoint', () => {
   it('accepts what people paste', () => {
@@ -53,6 +53,16 @@ describe('askCloud', () => {
     askCloud({ provider, endpoint: base, model: 'm', key: 'secret' }, transcript, 'Quando é a reunião?', new AbortController().signal)
   const claude = (text: string, stop_reason = 'end_turn') =>
     ({ status: 200, body: { type: 'message', stop_reason, content: [{ type: 'thinking', thinking: '', signature: 'x' }, { type: 'text', text }] } })
+
+  it('writes summaries with both', async () => {
+    const summary = '## Resumo\nA reunião é na sexta.'
+    const body = JSON.stringify({ quotes: [], answer: summary })
+    for (const provider of ['claude', 'openai'] as const) {
+      reply = provider === 'claude' ? claude(body) : { status: 200, body: { choices: [{ message: { content: body } }] } }
+      expect(await summarizeCloud({ provider, endpoint: base, model: 'm', key: 'secret' }, talk, new AbortController().signal)).toBe(summary)
+      expect(JSON.stringify(seen.body)).toContain('## Decisões')
+    }
+  })
 
   it('asks Claude, and keeps only real quotes', async () => {
     reply = claude(json)

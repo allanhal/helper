@@ -113,7 +113,7 @@ later. The user always sees something, never a blank loading state.
 
 ## Architecture Decision: Model Choice
 
-### Primary: `qwen3:4b` — Secondary: `qwen3:8b`
+### Primary: `qwen3.5:4b` — Secondary: `qwen3:8b`
 
 **Why Qwen3:**
 - Native support for 29+ languages including Brazilian Portuguese (trained on PT-BR data)
@@ -130,7 +130,7 @@ later. The user always sees something, never a blank loading state.
 
 **Setup:**
 ```bash
-ollama pull qwen3:4b   # real-time analysis (~4-6s per call)
+ollama pull qwen3.5:4b   # real-time analysis (~4-6s per call)
 ollama pull qwen3:8b   # post-meeting deep analysis / Q&A
 ```
 
@@ -149,7 +149,7 @@ are masked so output is **always** syntactically valid JSON matching the schema.
 ```typescript
 // POST http://localhost:11434/api/chat
 {
-  model: 'qwen3:4b',
+  model: 'qwen3.5:4b',
   messages: [
     {
       role: 'system',
@@ -328,7 +328,7 @@ CREATE TABLE analysis (
 1. In-app model comparison: run analysis on the same transcript snippet with
    multiple Ollama models, display results side-by-side
 2. Metrics: response time, action item accuracy, summary coherence
-3. Recommended models list in settings (pre-populated with qwen3:4b etc.)
+3. Recommended models list in settings (pre-populated with qwen3.5:4b etc.)
 
 ---
 

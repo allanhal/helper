@@ -1,4 +1,4 @@
-import { app, BrowserWindow, ipcMain, desktopCapturer, systemPreferences, session, dialog, shell, nativeImage } from 'electron'
+import { app, BrowserWindow, ipcMain, desktopCapturer, systemPreferences, session, shell, nativeImage } from 'electron'
 import path from 'path'
 import { fileURLToPath } from 'url'
 import { createRequire } from 'module'
@@ -7,6 +7,7 @@ import fs from 'fs'
 import https from 'https'
 import http from 'http'
 import os from 'os'
+import { saveConversation } from './save-conversation.js'
 import { IPC_GET_DESKTOP_SOURCE_ID, IPC_TRANSCRIBE, IPC_SAVE_FILE } from './ipc-channels.js'
 import { logger } from './logger.js'
 import { isNativeAudioAvailable, playTestSound, startNativeAudio, stopNativeAudio } from './native-audio.js'
@@ -16,7 +17,7 @@ import { isInvented, isSilent } from './whisper-result.js'
 import { liveTextStatus, onLiveTextStatus, phraseHeard, pushLiveText, pushMacAudio, startLiveText, stopLiveText } from './live-text.js'
 import {
   askAssistant, assistantSettings, catchUpAssistant, downloadAssistant, forgetAssistantKey, prepareAssistant,
-  saveAssistantSettings, stopAssistant,
+  saveAssistantSettings, stopAssistant, summarize,
 } from './assistant.js'
 import { samplePerformance } from './performance-samples.js'
 import { buildReport, recordDraft, recordEvent, recordPhrase, sendFinalReport, setAutoReport } from './diagnostics.js'
@@ -314,6 +315,8 @@ interface OllamaTagsResponse {
 // ---------------------------------------------------------------------------
 
 const DEFAULT_MODEL = 'large-v3-turbo'
+const DEFAULT_OLLAMA_MODEL: string = 'qwen3.5:4b'
+const OLD_OLLAMA_MODEL: string = 'qwen3:4b'
 
 const KNOWN_MODELS: ModelMeta[] = [
   { name: 'large-v3-turbo', label: 'Large v3 Turbo', sizeMb: 1500, stars: 5, ramMb: 2600 },
@@ -342,11 +345,11 @@ function loadConfig(): AppConfig {
     return {
       activeModel: raw.activeModel ?? DEFAULT_MODEL,
       selectedModels: Array.isArray(raw.selectedModels) ? raw.selectedModels : [raw.activeModel ?? DEFAULT_MODEL],
-      ollamaModel: raw.ollamaModel ?? 'qwen3:4b',
+      ollamaModel: raw.ollamaModel ?? DEFAULT_OLLAMA_MODEL,
       fastOllamaModel: raw.fastOllamaModel ?? '',
     }
   } catch {
-    return { activeModel: DEFAULT_MODEL, selectedModels: [DEFAULT_MODEL], ollamaModel: 'qwen3:4b', fastOllamaModel: '' }
+    return { activeModel: DEFAULT_MODEL, selectedModels: [DEFAULT_MODEL], ollamaModel: DEFAULT_OLLAMA_MODEL, fastOllamaModel: '' }
   }
 }
 
@@ -1179,8 +1182,19 @@ ipcMain.handle(IPC_TRANSCRIBE, async (_e, samples: Float32Array, source: unknown
 // IPC: Ollama model config
 // ---------------------------------------------------------------------------
 
-ipcMain.handle('get-ollama-model', () => {
+ipcMain.handle('get-ollama-model', async () => {
   const cfg = loadConfig()
+  // Who already had the old default, and not the new one, keeps using it
+  if (cfg.ollamaModel === DEFAULT_OLLAMA_MODEL) {
+    const names = await fetch('http://127.0.0.1:11434/api/tags', { signal: AbortSignal.timeout(2000) })
+      .then(r => r.json() as Promise<OllamaTagsResponse>).then(r => r.models?.map(m => m.name ?? '') ?? [], (): string[] => [])
+    if (names.includes(OLD_OLLAMA_MODEL) && !names.includes(DEFAULT_OLLAMA_MODEL)) {
+      saveConfig({ ...cfg, ollamaModel: OLD_OLLAMA_MODEL })
+      const { setOllamaModel } = await import('./live-understanding.js')
+      setOllamaModel(OLD_OLLAMA_MODEL)
+      return OLD_OLLAMA_MODEL
+    }
+  }
   return cfg.ollamaModel
 })
 
@@ -1350,6 +1364,18 @@ ipcMain.handle('merge-transcripts', async (_e, results: Array<{model: string; te
 
 let activeSessionId: string | null = null
 let activeSessionStartedAt: number = 0
+let activeSummary = ''
+
+ipcMain.handle('assistant:summarize', async (_e, transcript: unknown) => {
+  const sessionId = activeSessionId
+  const result = await summarize(transcript, loadConfig().ollamaModel)
+  if (result && 'text' in result && sessionId && sessionId === activeSessionId) {
+    activeSummary = result.text
+    const { setSummary } = await import('./db.js')
+    setSummary(sessionId, activeSummary)
+  }
+  return result
+})
 
 ipcMain.handle('start-understanding-session', async (_e, model?: string) => {
   const { startSession, emitter } = await import('./live-understanding.js')
@@ -1358,8 +1384,9 @@ ipcMain.handle('start-understanding-session', async (_e, model?: string) => {
 
   activeSessionId = crypto.randomUUID()
   activeSessionStartedAt = Date.now()
+  activeSummary = ''
 
-  await startSession(model ?? cfg.ollamaModel ?? 'qwen3.5:4b')
+  await startSession(model ?? cfg.ollamaModel ?? DEFAULT_OLLAMA_MODEL)
 
   // Seed an empty row so the session exists immediately
   upsertSession(activeSessionId, activeSessionStartedAt, null, '', 0, [], [], [])
@@ -1388,10 +1415,10 @@ ipcMain.handle('stop-understanding-session', async () => {
   emitter.removeAllListeners('understanding-question')
   emitter.removeAllListeners('understanding-answer')
   emitter.removeAllListeners('threads-status')
-  // Stamp ended_at with empty context (Q&A mode has no summary/topics)
+  // Stamp ended_at; Q&A mode has no topics, and a summary only when the user asked for one
   if (activeSessionId) {
     upsertSession(activeSessionId, activeSessionStartedAt, Date.now(),
-      '', 0, [], [], [])
+      activeSummary, 0, [], [], [])
     activeSessionId = null
   }
   return { ok: true }
@@ -1459,12 +1486,5 @@ ipcMain.handle('db:updateActionDone', async (_e, id: number, done: boolean) => {
 // IPC: Save file
 // ---------------------------------------------------------------------------
 
-ipcMain.handle(IPC_SAVE_FILE, async (_e, content: string) => {
-  const { canceled, filePath } = await dialog.showSaveDialog(mainWindow!, {
-    defaultPath: `transcript-${new Date().toISOString().slice(0, 10)}.txt`,
-    filters: [{ name: 'Text Files', extensions: ['txt'] }],
-  })
-  if (canceled || !filePath) return false
-  try { fs.writeFileSync(filePath, content, 'utf-8'); return true }
-  catch (err) { logger.error('Save error', err); return false }
-})
+ipcMain.handle(IPC_SAVE_FILE, (_e, content: unknown, format: unknown) =>
+  mainWindow ? saveConversation(mainWindow, content, format) : 'cancelled')

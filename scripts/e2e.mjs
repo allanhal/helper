@@ -194,6 +194,12 @@ if (page) {
       await page.run('electronAPI.stopUnderstandingSession()')
       return answer.slice(0, 200)
     })
+    await check('writes a summary with Ollama', async () => {
+      must((await page.run(`electronAPI.setOllamaModel(${name})`)).ok, 'the model could not be chosen')
+      const result = await page.run(`electronAPI.summarize('Person 1: We will launch the app on Friday.\\nYou: I agree. I will tell the team today.')`)
+      must(result?.text, `no summary: ${JSON.stringify(result)}`)
+      return result.text.replace(/\s+/g, ' ').slice(0, 200)
+    })
   }
 
   await check('no errors in the console', async () => {
