@@ -1,5 +1,5 @@
 import Anthropic from '@anthropic-ai/sdk'
-import { cloudQuestion, parseAnswer, recentTranscript, CONTEXT, type Answer } from './assistant-text.js'
+import { cloudQuestion, cloudSummary, parseAnswer, recentTranscript, CONTEXT, type Answer } from './assistant-text.js'
 
 // Answers questions through Claude or OpenAI (or a service compatible with OpenAI), with the
 // user's own key. Only used when the user turns it on, and only when they ask something.
@@ -122,9 +122,15 @@ async function askOpenAI(config: CloudConfig, transcript: string, question: stri
   return typeof content === 'string' ? content : ''
 }
 
-export async function askCloud(config: CloudConfig, transcript: string, question: string, signal: AbortSignal): Promise<Answer> {
+export const askCloud = (config: CloudConfig, transcript: string, question: string, signal: AbortSignal) =>
+  request(config, transcript, cloudQuestion(question), signal)
+
+export const summarizeCloud = async (config: CloudConfig, transcript: string, signal: AbortSignal) =>
+  (await request(config, transcript, cloudSummary(transcript), signal)).text
+
+async function request(config: CloudConfig, transcript: string, prompt: string, signal: AbortSignal): Promise<Answer> {
   const ask = config.provider === 'claude' ? askClaude : askOpenAI
-  const raw = await ask(config, recentTranscript(transcript, MAX_TRANSCRIPT_CHARS), cloudQuestion(question), signal)
+  const raw = await ask(config, recentTranscript(transcript, MAX_TRANSCRIPT_CHARS), prompt, signal)
   const answer = parseAnswer(raw, transcript)
   if (answer) return answer
   // Plain text is still an answer; broken JSON isn't

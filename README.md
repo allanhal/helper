@@ -7,14 +7,17 @@ A desktop app for macOS, Windows and Linux that captures microphone + system aud
 ![Version](https://img.shields.io/badge/version-latest-green.svg)
 ![Platform](https://img.shields.io/badge/platform-macOS%20%7C%20Windows%20%7C%20Linux-lightgrey.svg)
 
-<!-- TODO: Add app screenshot -->
+![Meeting Helper transcribing a conversation and answering a question](landing/public/screenshot.jpg)
+
+![A summary of the conversation](landing/public/summary.jpg)
 
 ## Features
 
 - **Dual audio capture** — microphone + system audio simultaneously via Web Audio API + Electron `desktopCapturer`
 - **Local transcription** — Whisper.cpp via `nodejs-whisper`, fully on-device
 - **Live Q&A detection** — Ollama detects questions in the transcript and generates helpful answers
-- **Editable transcript** — edit freely before saving
+- **Questions and summaries** — ask about the conversation or get a summary, from a model on your Mac (Qwen3.5 4B), or Claude or OpenAI with your own key
+- **Editable transcript** — edit freely, then save as text, Markdown, PDF or subtitles
 - **Session history** — browse, search, and revisit past sessions (SQLite)
 - **Multi-language** — English and Portuguese UI, auto-detects transcript language
 - **Silence detection** — skips silent chunks (RMS threshold + high-pass filter), saves processing
@@ -187,7 +190,7 @@ Aplicativo de desktop para macOS que captura audio do microfone + sistema, trans
 ![Version](https://img.shields.io/badge/version-v1.0.17-green.svg)
 ![Platform](https://img.shields.io/badge/platform-macOS-lightgrey.svg)
 
-<!-- TODO: Adicionar screenshot do app -->
+![O Meeting Helper transcrevendo uma conversa e respondendo uma pergunta](landing/public/screenshot.jpg)
 
 ## Funcionalidades
 

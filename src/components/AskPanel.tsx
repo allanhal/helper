@@ -58,13 +58,13 @@ export function AskPanel({ status, transcript, onConfigure }: AskPanelProps) {
           <p role="status">{status.state === 'loading' ? s.ask_loading : s.ask_downloading(Math.round(status.done * 100))}</p>
         ) : (
           <>
-            <p>{status.state === 'failed' ? s.ask_failed : s.ask_intro}</p>
+            <p>{status.state === 'failed' ? s.ask_failed : s.ask_intro(status.downloadGb)}</p>
             <button
               onClick={() => { window.electronAPI.downloadAssistant().catch(console.error) }}
               className="self-start px-3 py-1.5 rounded-md text-xs font-medium transition-opacity hover:opacity-80"
               style={{ backgroundColor: 'var(--color-primary)', color: 'white' }}
             >
-              {status.state === 'failed' ? s.ask_retry : s.ask_download}
+              {status.state === 'failed' ? s.ask_retry : s.ask_download(status.downloadGb)}
             </button>
           </>
         )}
@@ -126,6 +126,17 @@ export function AskPanel({ status, transcript, onConfigure }: AskPanelProps) {
             {s.ask_send}
           </button>
         </form>
+        {status.upgrade !== null && (typeof status.upgrade === 'number' ? (
+          <p role="status" className="text-xs" style={{ color: 'var(--text-secondary)' }}>{s.ask_upgrading(Math.round(status.upgrade * 100))}</p>
+        ) : (
+          <button
+            onClick={() => { window.electronAPI.downloadAssistant().catch(console.error) }}
+            className="self-start text-xs underline transition-opacity hover:opacity-70"
+            style={{ color: 'var(--text-secondary)' }}
+          >
+            {s.ask_upgrade(status.downloadGb)}
+          </button>
+        ))}
         {status.provider !== 'local' && (
           <p className="text-xs" style={{ color: 'var(--text-secondary)' }}>{s.ask_cloud_note(PROVIDER_NAMES[status.provider])}</p>
         )}

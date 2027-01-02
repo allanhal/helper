@@ -48,6 +48,29 @@ const CLOUD_EN =
 
 export const cloudQuestion = (question: string) => (isEnglish(question) ? CLOUD_EN : CLOUD_PT) + question
 
+const SUMMARY_PT =
+  `Escreva um resumo da conversa acima, em português. As falas que começam com "Você" ou "You" são minhas. Use só o ` +
+  `que foi dito. Separe o que foi aceito do que só foi proposto ou ficou em aberto. Use exatamente este formato, com ` +
+  `uma linha começando com "- " por item, e deixe de fora uma seção que não tenha nada:\n\n` +
+  `## Resumo\nDuas a quatro frases.\n\n## Decisões\n- o que foi combinado por todos\n\n` +
+  `## Tarefas\n- quem: o que vai fazer, até quando\n\n## Em aberto\n- o que ficou sem resposta`
+const SUMMARY_EN =
+  `Write a summary of the conversation above, in English. Lines starting with "Você" or "You" are mine. Use only ` +
+  `what was said. Keep what was agreed apart from what was only proposed or left open. Use exactly this format, with ` +
+  `one line starting with "- " per item, and leave out a section that has nothing in it:\n\n` +
+  `## Summary\nTwo to four sentences.\n\n## Decisions\n- what everyone agreed on\n\n` +
+  `## Tasks\n- who: what they will do, by when\n\n## Open\n- what was left unanswered`
+const AS_JSON = '\n\nReturn only JSON with "quotes", an empty list, and "answer", the summary in that format.'
+
+/** In the language most of the conversation is in. */
+export const summaryPrompt = (transcript: string) => isEnglish(transcript) ? SUMMARY_EN : SUMMARY_PT
+export const cloudSummary = (transcript: string) => summaryPrompt(transcript) + AS_JSON
+
+/** What the model wrote, without thinking or a code fence around it. */
+export const cleanSummary = (raw: string) =>
+  raw.replace(/<think>[\s\S]*?<\/think>/gi, '').replace(/^\s*```(?:markdown|md)?\s*\n|\n```\s*$/g, '').replace(/^\s*---+\s*$/gm, '')
+    .replace(/\n{3,}/g, '\n\n').trim()
+
 export const ANSWER_FORMAT = {
   type: 'json_schema',
   json_schema: {
@@ -92,11 +115,11 @@ export const promisePrompt = (line: string) =>
   `Frase dita por uma pessoa em uma reunião: "${line}"\n\n` +
   `Nesta frase, quem fala se compromete a fazer uma tarefa no futuro? Responda sim ou não.`
 
-// Measured on 46 lines: every promise passes, along with about a third of the others
-const PROMISE_CONFIDENCE = 0.55
+// Measured on 46 lines. 4B: all of them right. 2B: every promise passes, along with about a third of the others
+export const PROMISE_CONFIDENCE = { large: 0.6, small: 0.55 }
 
 /** Reads the chances of the first word being yes or no. */
-export function saysYes(topLogprobs: unknown): boolean {
+export function saysYes(topLogprobs: unknown, confidence: number): boolean {
   let yes = 0
   let no = 0
   for (const t of Array.isArray(topLogprobs) ? topLogprobs : []) {
@@ -105,7 +128,7 @@ export function saysYes(topLogprobs: unknown): boolean {
     if (word === 'sim' || word === 's') yes += Math.exp(t.logprob)
     if (['não', 'nao', 'nã', 'n'].includes(word)) no += Math.exp(t.logprob)
   }
-  return yes > 0 && yes / (yes + no) >= PROMISE_CONFIDENCE
+  return yes > 0 && yes / (yes + no) >= confidence
 }
 
 export interface Answer {

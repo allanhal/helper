@@ -34,9 +34,9 @@ This document tracks planned features and improvements for Meeting Helper. For t
 ## Open Source & Community
 
 - [x] **Test suite** — Unit tests (`pnpm test`) and end-to-end tests of the packaged app on Windows and Linux
-- [ ] **Agent-agnostic documentation** — Adapt CLAUDE.md to be useful for any AI coding agent, not just Claude
-- [ ] **App screenshots and feature gallery** — Professional screenshots, demo video, feature clips for landing page and README
-- [ ] **Homebrew Cask** — Submit a Homebrew Cask formula for macOS distribution via `brew install --cask meeting-helper`
+- [x] **Agent-agnostic documentation** — AGENTS.md works for any AI coding agent
+- [x] **App screenshots** — For the website and README
+- [ ] **Demo video** — Short clips of the main features
 
 ## Linux Support
 
@@ -45,6 +45,5 @@ This document tracks planned features and improvements for Meeting Helper. For t
 ## Future Ideas
 
 - [x] **Speaker diarization** — Identify who is speaking in multi-person meetings (Apple Silicon)
-- [ ] **Meeting summaries** — Auto-generate structured meeting summaries at session end
-- [ ] **Export formats** — Export transcripts as Markdown, PDF, SRT subtitles
-- [ ] **Keyboard shortcuts** — Global hotkeys for start/stop recording
+- [x] **Meeting summaries** — Structured summaries, written when asked
+- [x] **Export formats** — Export transcripts as Markdown, PDF, SRT subtitles

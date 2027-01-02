@@ -114,6 +114,8 @@ const stmts = {
       chunk_count = excluded.chunk_count
   `),
 
+  setSummary:      db.prepare(`UPDATE sessions SET summary = ? WHERE id = ?`),
+
   deleteSessionTopics: db.prepare(`DELETE FROM session_topics WHERE session_id = ?`),
   insertTopic:         db.prepare(`INSERT OR IGNORE INTO topics (name) VALUES (?)`),
   getTopicId:          db.prepare(`SELECT id FROM topics WHERE name = ? COLLATE NOCASE`),
@@ -246,6 +248,10 @@ export function getSessions(topicFilter?: string): StoredSession[] {
 export function getSession(id: string): StoredSession | null {
   const row = stmts.getSession.get(id) as SessionRow | undefined
   return row ? hydrate(row) : null
+}
+
+export function setSummary(id: string, summary: string) {
+  stmts.setSummary.run(summary, id)
 }
 
 export function deleteSession(id: string) {

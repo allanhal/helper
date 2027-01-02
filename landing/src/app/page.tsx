@@ -209,7 +209,7 @@ export default function Home() {
             <a href={LINUX_APPIMAGE_URL} className="text-accent underline hover:text-accent-hover">AppImage</a>
           </p>
 
-          <Image src="/screenshot.jpg" alt="Helper app" width={1920} height={1080} className="mx-auto mt-14 w-full max-w-4xl rounded-xl" priority />
+          <Image src="/screenshot.jpg" alt="Meeting Helper transcribing a conversation and answering questions about it" width={2560} height={1600} className="mx-auto mt-14 w-full max-w-4xl rounded-xl" priority />
         </div>
       </section>
 

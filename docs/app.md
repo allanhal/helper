@@ -43,10 +43,10 @@ Everything runs locally. No audio, transcript, or analysis data ever leaves your
 ### System
 
 - macOS (Apple Silicon or Intel)
-- [Ollama](https://ollama.com) installed and at least one model pulled — recommended: `qwen3:4b`
+- [Ollama](https://ollama.com) installed and at least one model pulled — recommended: `qwen3.5:4b`
 
 ```bash
-ollama pull qwen3:4b
+ollama pull qwen3.5:4b
 ```
 
 ### Install dependencies
@@ -429,7 +429,7 @@ The app auto-starts Ollama if it isn't already running (via `ollama serve`). If 
 
 | Model | Size | Speed (M1 Pro) | Use case |
 |---|---|---|---|
-| `qwen3:4b` | ~2.3 GB | ~60 tok/s | Default — good balance of speed and quality |
+| `qwen3.5:4b` | ~3.3 GB | Not measured | Default — good balance of speed and quality |
 | `qwen3:8b` | ~4.7 GB | ~35 tok/s | Better reasoning, slower |
 | `llama3.2` | ~2.0 GB | ~65 tok/s | Fast alternative |
 

@@ -18,6 +18,8 @@ import { OllamaManager } from './components/OllamaManager'
 import { FirstRunDownload } from './components/FirstRunDownload'
 import { ReportPanel } from './components/ReportPanel'
 import { AudioSetup } from './components/AudioSetup'
+import { SummaryDialog } from './components/SummaryDialog'
+import { timeLines, toHtml, toMarkdown, toSrt, toText, type ExportFormat, type LineTime } from './utils/export'
 import { createSpeakerTimeline } from './utils/speakers'
 import { useI18n } from './i18n'
 import './index.css'
@@ -76,7 +78,7 @@ interface MainAppProps {
 }
 
 function MainApp({ nativeAudio, onAudioTest }: MainAppProps) {
-  const { s } = useI18n()
+  const { s, lang } = useI18n()
 
   const [fontSize, setFontSize] = useStorage<number>('helper-font-size', 13)
   const [understandingWidth, setUnderstandingWidth] = useStorage<number>('helper-understanding-width', 380)
@@ -182,7 +184,7 @@ function MainApp({ nativeAudio, onAudioTest }: MainAppProps) {
     return () => unsubs.forEach((unsub) => unsub())
   }, [speakers])
 
-  const [assistant, setAssistant] = useState<AssistantStatus>({ state: 'unsupported', done: 0, provider: 'local' })
+  const [assistant, setAssistant] = useState<AssistantStatus>({ state: 'unsupported', done: 0, provider: 'local', downloadGb: 0, upgrade: null })
   const [showAssistantSettings, setShowAssistantSettings] = useState(false)
   useEffect(() => {
     const unsub = window.electronAPI.onAssistantStatus(setAssistant)
@@ -193,6 +195,11 @@ function MainApp({ nativeAudio, onAudioTest }: MainAppProps) {
   useEffect(() => {
     if (isRecordingRef.current) window.electronAPI.catchUpAssistant(conversation)
   }, [conversation])
+  const [summary, setSummary] = useState('')
+  const [showSummary, setShowSummary] = useState(false)
+  // When each line was said, for subtitles. Each recording counts from zero, so the next ones are moved after it
+  const timesRef = useRef<LineTime[]>([])
+  const clockRef = useRef({ offset: 0, end: 0 })
   // Starts the questions over when the conversation is cleared
   const [conversationId, setConversationId] = useState(0)
 
@@ -208,6 +215,9 @@ function MainApp({ nativeAudio, onAudioTest }: MainAppProps) {
   const handleNewChunk = useCallback((chunk: Float32Array, source: AudioSource | undefined, id: number, time: PhraseTime) => {
     lastChunkRef.current = chunk
     if (source === 'system') speakers.note(id, time.startMs, time.endMs)
+    const startMs = Math.max(0, time.startMs + clockRef.current.offset)
+    const endMs = Math.max(0, time.endMs + clockRef.current.offset)
+    clockRef.current.end = Math.max(clockRef.current.end, endMs)
     // Run whisper.cpp models via existing transcribe pipeline
     enqueueChunk(chunk, async (results) => {
       if (source === 'system' && results.length > 0) await speakers.settled(id)
@@ -216,6 +226,7 @@ function MainApp({ nativeAudio, onAudioTest }: MainAppProps) {
         return lines.map((l) => labelFor(source, l.person) + l.text)
       }
       const added = results.map((r) => ({ model: r.model, text: linesOf(r).join('\n') }))
+      if (added[0]) timesRef.current.push(...timeLines(added[0].text.split('\n').map((l) => l.trim()), startMs, endMs))
       setTranscripts((prev) => {
         const next = { ...prev }
         for (const r of added) next[r.model] = (next[r.model] ? next[r.model] + '\n' : '') + r.text
@@ -278,11 +289,16 @@ function MainApp({ nativeAudio, onAudioTest }: MainAppProps) {
 
   const handleStart = useCallback(async () => {
     window.electronAPI.prepareTranscriber().catch(console.error)
+    clockRef.current.offset = clockRef.current.end
     try { await start() } catch { /* surfaced via captureError */ }
   }, [start])
 
   const handleClear = useCallback(() => {
     setTranscripts({})
+    setSummary('')
+    timesRef.current = []
+    // While recording, the subtitles start again from here
+    clockRef.current = { offset: isRecordingRef.current ? clockRef.current.offset - clockRef.current.end : 0, end: 0 }
     speakers.reset()
     setConversationId((id) => id + 1)
     setDetectedLanguage(null)
@@ -290,12 +306,23 @@ function MainApp({ nativeAudio, onAudioTest }: MainAppProps) {
     clearUnderstanding()
   }, [clearUnderstanding, cancelTranscription, speakers])
 
-  const handleSave = useCallback(async () => {
-    const values = Object.values(transcripts)
+  const handleSave = useCallback(async (format: ExportFormat) => {
+    const values = Object.values(transcripts).filter(Boolean)
     if (values.length === 0) return
-    const content = values.length === 1 ? values[0] : values.join('\n\n---\n\n')
-    if (!await window.electronAPI.saveFile(content)) alert(s.err_save_transcript_failed)
-  }, [transcripts, s.err_save_transcript_failed])
+    const talk = {
+      title: s.export_title, date: new Date().toLocaleString(lang === 'pt' ? 'pt-BR' : 'en-US', { dateStyle: 'long', timeStyle: 'short' }),
+      transcriptTitle: s.export_transcript, transcript: conversation, summary,
+    }
+    const content = {
+      txt: () => toText(talk, values.join('\n\n---\n\n')),
+      md: () => toMarkdown(talk),
+      pdf: () => toHtml(talk),
+      // A merged text has lines of its own, without times
+      srt: () => toSrt(Object.entries(transcripts).find(([name, text]) => name !== 'merged' && text)?.[1] ?? conversation, timesRef.current),
+    }[format]()
+    const result = await window.electronAPI.saveFile(content, format).catch(() => 'failed')
+    if (result === 'failed') alert(s.err_save_transcript_failed)
+  }, [transcripts, conversation, summary, lang, s])
 
   const selectedModels = useMemo(() => models.filter((m) => m.selected), [models])
   const hasWhisperModels = selectedModels.length > 0 && selectedModels.every((m) => m.exists && m.downloadPct === undefined)
@@ -321,6 +348,7 @@ function MainApp({ nativeAudio, onAudioTest }: MainAppProps) {
         onStop={stop}
         onClear={handleClear}
         onSave={handleSave}
+        onSummary={() => { if (conversation.trim()) setShowSummary(true) }}
         onToggleHistory={() => setShowHistory((v) => !v)}
         historyOpen={showHistory}
         disabled={!isModelReady || (engine.loading && !isRecording)}
@@ -477,6 +505,17 @@ function MainApp({ nativeAudio, onAudioTest }: MainAppProps) {
 
         </div>
       </div>
+
+      {showSummary && (
+        <SummaryDialog
+          provider={assistant.provider}
+          transcript={conversation}
+          summary={summary}
+          onSummary={setSummary}
+          onConfigure={() => { setShowSummary(false); setShowAssistantSettings(true) }}
+          onClose={() => setShowSummary(false)}
+        />
+      )}
 
       {showAssistantSettings && <AssistantSettingsDialog onClose={() => setShowAssistantSettings(false)} />}
 

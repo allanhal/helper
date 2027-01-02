@@ -2,35 +2,47 @@ import { app, type WebContents } from 'electron'
 import { spawn, type ChildProcess } from 'child_process'
 import { createHash, randomUUID } from 'crypto'
 import fs from 'fs'
+import os from 'os'
 import path from 'path'
 import { fileURLToPath } from 'url'
 import {
-  ANSWER_FORMAT, asksForPromises, isEnglish, ownLines, parseAnswer, PROMISE_SYSTEM, promisePrompt,
-  questionPrompt, saysYes, systemPrompt, type Answer,
+  ANSWER_FORMAT, asksForPromises, cleanSummary, isEnglish, ownLines, parseAnswer, PROMISE_CONFIDENCE, PROMISE_SYSTEM,
+  promisePrompt, questionPrompt, recentTranscript, saysYes, summaryPrompt, systemPrompt, type Answer,
 } from './assistant-text.js'
 import {
   cloudConfig, currentProvider, forgetKey, readCloudInput, saveCloud, settingsView, chooseLocal,
   type AssistantSettingsView, type Provider, type SettingsProblem,
 } from './assistant-settings.js'
-import { askCloud, CloudAnswerError, type CloudError } from './cloud-assistant.js'
+import { askCloud, summarizeCloud, CloudAnswerError, type CloudError } from './cloud-assistant.js'
 import { recordEvent } from './diagnostics.js'
 import { logger } from './logger.js'
 import { freePort, SUPERVISOR } from './whisper-server.js'
 
-// Answers the user's questions about the conversation with a small model (Qwen3.5 2B) that runs on
+// Answers the user's questions about the conversation with a small model (Qwen3.5 4B, or 2B on Macs with little memory) that runs on
 // this Mac through llama.cpp. Downloaded once when the user asks for it, then kept loaded.
 // The user can choose Claude or OpenAI instead; the local model is then unloaded.
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
-const MODEL = {
+// Measured on 36 questions: 4B gets 35 right and writes usable summaries; 2B gets 32 and invents agreements
+const LARGE = {
+  file: 'Qwen3.5-4B-Q4_K_M.gguf',
+  url: 'https://huggingface.co/unsloth/Qwen3.5-4B-GGUF/resolve/e87f176479d0855a907a41277aca2f8ee7a09523/Qwen3.5-4B-Q4_K_M.gguf',
+  bytes: 2_740_937_888,
+  sha256: '00fe7986ff5f6b463e62455821146049db6f9313603938a70800d1fb69ef11a4',
+}
+const SMALL = {
   file: 'Qwen3.5-2B-Q4_K_M.gguf',
   url: 'https://huggingface.co/unsloth/Qwen3.5-2B-GGUF/resolve/f6d5376be1edb4d416d56da11e5397a961aca8ae/Qwen3.5-2B-Q4_K_M.gguf',
   bytes: 1_280_835_840,
   sha256: 'aaf42c8b7c3cab2bf3d69c355048d4a0ee9973d48f16c731c0520ee914699223',
 }
+type Model = typeof LARGE
+// 4B takes about 2.7 GB of memory, next to the speech models and the call itself
+const BEST = os.totalmem() > 15 * 1024 ** 3 ? LARGE : SMALL
 const CONTEXT_TOKENS = 32_768
 const START_TIMEOUT_MS = 90_000
 const ANSWER_TIMEOUT_MS = 90_000
+const SUMMARY_TIMEOUT_MS = 240_000
 // Reading new lines now and then keeps answers quick in long conversations
 const CATCH_UP_CHARS = 4000
 
@@ -39,10 +51,18 @@ export interface AssistantStatus {
   /** Share downloaded, 0 to 1 */
   done: number
   provider: Provider
+  /** Size of the recommended model */
+  downloadGb: number
+  /** A better model than the one in use: not downloaded yet, or the share downloaded so far */
+  upgrade: 'available' | number | null
 }
 
+export type SummaryError = CloudError | 'no-model'
+
 /** Of the local model */
-let status: Omit<AssistantStatus, 'provider'> = { state: 'unsupported', done: 0 }
+let status: Pick<AssistantStatus, 'state' | 'done'> = { state: 'unsupported', done: 0 }
+let upgrade: AssistantStatus['upgrade'] = null
+let loaded: Model | null = null
 let target: WebContents | null = null
 let child: ChildProcess | null = null
 let server: { url: string; key: string } | null = null
@@ -54,13 +74,18 @@ let readStart = ''
 const serverPath = () => app.isPackaged
   ? path.join(process.resourcesPath, 'assistant', 'llama-server')
   : path.join(__dirname, '../native/assistant/build/llama-server')
-const modelPath = () => path.join(app.getPath('userData'), 'assistant-models', MODEL.file)
+const modelPath = (model: Model) => path.join(app.getPath('userData'), 'assistant-models', model.file)
+/** The best model on disk. People who downloaded the small one keep it until they choose the other. */
+const installed = (): Model | null => [BEST, SMALL].find(m => fs.existsSync(modelPath(m))) ?? null
 
 const supported = () => process.platform === 'darwin' && process.arch === 'arm64' && fs.existsSync(serverPath())
 
 function shownStatus(): AssistantStatus {
   const provider = currentProvider()
-  return provider === 'local' ? { ...status, provider } : { state: 'ready', done: 0, provider }
+  const downloadGb = Math.round(BEST.bytes / 1e8) / 10
+  return provider === 'local'
+    ? { ...status, provider, downloadGb, upgrade }
+    : { state: 'ready', done: 0, provider, downloadGb, upgrade: null }
 }
 
 function sendStatus() {
@@ -82,7 +107,7 @@ export function prepareAssistant(webContents: WebContents): AssistantStatus {
 
 function prepareLocal() {
   if (status.state === 'downloading' || child || !supported()) return
-  if (fs.existsSync(modelPath())) void start()
+  if (installed()) void start()
   else setStatus('missing')
 }
 
@@ -131,16 +156,36 @@ export function forgetAssistantKey(provider: unknown): AssistantSettingsView {
 }
 
 export async function downloadAssistant(): Promise<void> {
-  if (status.state !== 'missing' && status.state !== 'failed') return
-  if (fs.existsSync(modelPath())) return start()
-  const partial = `${modelPath()}.download`
-  setStatus('downloading')
+  // A failed start can also mean a model that is there but broken or too big, so it is only tried again
+  if (status.state === 'missing' || status.state === 'failed') {
+    if (installed()) return start()
+    if (await fetchModel(BEST, done => setStatus('downloading', done))) await start()
+    else setStatus('failed')
+    return
+  }
+  if (status.state !== 'ready' || upgrade !== 'available') return
+  // The model in use keeps answering meanwhile
+  const showUpgrade = (now: typeof upgrade) => { if (upgrade !== now) { upgrade = now; sendStatus() } }
+  if (!await fetchModel(BEST, showUpgrade)) return showUpgrade('available')
+  upgrade = null
+  if (currentProvider() === 'local') {
+    stopAssistant()
+    await start()
+    // Kept if the better one doesn't run here
+    if (server === null) return
+  }
+  await fs.promises.rm(modelPath(SMALL), { force: true }).catch(() => { /* only takes space */ })
+}
+
+async function fetchModel(model: Model, onProgress: (done: number) => void): Promise<boolean> {
+  const partial = `${modelPath(model)}.download`
+  onProgress(0)
   try {
     await fs.promises.mkdir(path.dirname(partial), { recursive: true })
     let have = await fs.promises.stat(partial).then(s => s.size, () => 0)
-    if (have > MODEL.bytes) { await fs.promises.rm(partial); have = 0 }
-    if (have < MODEL.bytes) {
-      const res = await fetch(MODEL.url, have > 0 ? { headers: { range: `bytes=${have}-` } } : {})
+    if (have > model.bytes) { await fs.promises.rm(partial); have = 0 }
+    if (have < model.bytes) {
+      const res = await fetch(model.url, have > 0 ? { headers: { range: `bytes=${have}-` } } : {})
       if (!res.ok || !res.body) throw new Error(`HTTP ${res.status}`)
       if (res.status !== 206) have = 0
       const file = await fs.promises.open(partial, have > 0 ? 'a' : 'w')
@@ -148,7 +193,7 @@ export async function downloadAssistant(): Promise<void> {
         for await (const chunk of res.body) {
           await file.write(chunk)
           have += chunk.length
-          setStatus('downloading', Math.floor(have / MODEL.bytes * 100) / 100)
+          onProgress(Math.floor(have / model.bytes * 100) / 100)
         }
       } finally {
         await file.close()
@@ -156,24 +201,25 @@ export async function downloadAssistant(): Promise<void> {
     }
     const hash = createHash('sha256')
     for await (const chunk of fs.createReadStream(partial)) hash.update(chunk)
-    if (hash.digest('hex') !== MODEL.sha256) {
+    if (hash.digest('hex') !== model.sha256) {
       await fs.promises.rm(partial)
       throw new Error('Checksum mismatch')
     }
-    await fs.promises.rename(partial, modelPath())
-    recordEvent('assistant-downloaded')
+    await fs.promises.rename(partial, modelPath(model))
+    recordEvent('assistant-downloaded', model === LARGE ? '4B' : '2B')
+    return true
   } catch (err) {
     logger.warn('Assistant download failed', err)
     recordEvent('assistant-download-failed', err, 'error')
-    setStatus('failed')
-    return
+    return false
   }
-  await start()
 }
 
 async function start(): Promise<void> {
   if (child) return
   if (currentProvider() !== 'local') return setStatus('missing')
+  const model = installed()
+  if (!model) return setStatus('missing')
   setStatus('loading')
   const started = Date.now()
   const key = randomUUID()
@@ -184,7 +230,7 @@ async function start(): Promise<void> {
     if (currentProvider() !== 'local') return setStatus('missing')
     spawned = spawn('/bin/sh', [
       '-c', SUPERVISOR, 'sh', serverPath(),
-      '-m', modelPath(), '--host', '127.0.0.1', '--port', String(port),
+      '-m', modelPath(model), '--host', '127.0.0.1', '--port', String(port),
       '-c', String(CONTEXT_TOKENS), '-np', '1', '-ngl', '99', '--jinja', '--reasoning-budget', '0', '--no-webui',
       // Small caches: this shares 16 GB with the speech models and the call itself
       '--cache-ram', '0', '--ctx-checkpoints', '4', '-ub', '256',
@@ -207,6 +253,9 @@ async function start(): Promise<void> {
       const ok = await fetch(`${url}/health`, { signal: AbortSignal.timeout(1000) }).then(r => r.ok, () => false)
       if (ok) {
         server = { url, key }
+        loaded = model
+        promised.clear()
+        if (typeof upgrade !== 'number') upgrade = model === BEST ? null : 'available'
         readChars = 0
         recordEvent('assistant-ready', `${Date.now() - started} ms`)
         logger.info('Assistant ready', { ms: Date.now() - started })
@@ -223,7 +272,7 @@ async function start(): Promise<void> {
   }
 }
 
-async function complete(system: string, user: string, options: Record<string, unknown>, signal: AbortSignal) {
+async function complete(system: string, user: string, options: Record<string, unknown>, signal: AbortSignal, timeout = ANSWER_TIMEOUT_MS) {
   if (!server) throw new Error('Assistant not ready')
   const res = await fetch(`${server.url}/v1/chat/completions`, {
     method: 'POST',
@@ -232,7 +281,7 @@ async function complete(system: string, user: string, options: Record<string, un
       messages: [{ role: 'system', content: system }, { role: 'user', content: user }],
       temperature: 0, cache_prompt: true, chat_template_kwargs: { enable_thinking: false }, ...options,
     }),
-    signal: AbortSignal.any([signal, AbortSignal.timeout(ANSWER_TIMEOUT_MS)]),
+    signal: AbortSignal.any([signal, AbortSignal.timeout(timeout)]),
   })
   if (!res.ok) throw new Error(`Assistant HTTP ${res.status}`)
   const body = await res.json() as {
@@ -260,7 +309,7 @@ async function findPromises(transcript: string, signal: AbortSignal): Promise<An
   for (const line of lines) {
     if (promised.has(line)) continue
     const { first } = await complete(PROMISE_SYSTEM, promisePrompt(line), { max_tokens: 1, logprobs: true, top_logprobs: 10 }, signal)
-    promised.set(line, saysYes(first))
+    promised.set(line, saysYes(first, loaded === LARGE ? PROMISE_CONFIDENCE.large : PROMISE_CONFIDENCE.small))
     readChars = 0 // the transcript has to be read again
   }
   return { kind: 'promises', text: '', quotes: lines.filter((line) => promised.get(line)) }
@@ -308,6 +357,66 @@ export async function askAssistant(question: unknown, transcript: unknown): Prom
       recordEvent('assistant-answer-failed', err, 'error')
     }
     return null
+  } finally {
+    if (current === control) { current = null; asking = false }
+  }
+}
+
+const OLLAMA = 'http://127.0.0.1:11434'
+// About 13,000 tokens: Ollama's models vary, and so does the memory they get
+const OLLAMA_CHARS = 40_000
+
+async function summarizeOllama(model: string, transcript: string, signal: AbortSignal): Promise<string | null> {
+  const tags = await fetch(`${OLLAMA}/api/tags`, { signal: AbortSignal.timeout(3000) })
+    .then(r => r.json() as Promise<{ models?: Array<{ name?: string }> }>).catch(() => null)
+  if (!tags?.models?.some(m => m.name === model || m.name === `${model}:latest`)) return null
+  const res = await fetch(`${OLLAMA}/api/chat`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({
+      model, stream: false, think: false, options: { temperature: 0, num_ctx: 16_384, num_predict: 1200 },
+      messages: [
+        { role: 'system', content: systemPrompt(recentTranscript(transcript, OLLAMA_CHARS)) },
+        { role: 'user', content: summaryPrompt(transcript) },
+      ],
+    }),
+    signal: AbortSignal.any([signal, AbortSignal.timeout(SUMMARY_TIMEOUT_MS)]),
+  })
+  if (!res.ok) throw new Error(`Ollama HTTP ${res.status}`)
+  const body = await res.json() as { message?: { content?: unknown } }
+  return typeof body.message?.content === 'string' ? body.message.content : ''
+}
+
+/** Writes a summary with the API the user chose, the 4B model on this Mac, or else Ollama. Null when replaced by another request. */
+export async function summarize(transcript: unknown, ollamaModel: string): Promise<{ text: string } | { error: SummaryError } | null> {
+  if (typeof transcript !== 'string' || !transcript.trim()) return null
+  current?.abort()
+  const control = current = new AbortController()
+  asking = true
+  const started = Date.now()
+  try {
+    const cloud = cloudConfig()
+    let raw: string | null
+    if (cloud) raw = await summarizeCloud(cloud, transcript, control.signal)
+    // The 2B model invents agreements, so it never writes summaries
+    else if (server && loaded === LARGE) {
+      raw = (await complete(systemPrompt(transcript), summaryPrompt(transcript), { max_tokens: 1200 }, control.signal, SUMMARY_TIMEOUT_MS)).text
+      readChars = transcript.length
+      readStart = transcript.slice(0, 200)
+    } else raw = await summarizeOllama(ollamaModel, transcript, control.signal)
+    if (control.signal.aborted) return null
+    if (raw === null) return { error: 'no-model' }
+    const text = cleanSummary(raw)
+    if (!text) return { error: 'failed' }
+    logger.info('Summary written', { ms: Date.now() - started, chars: transcript.length })
+    recordEvent('assistant-summary', `${Date.now() - started} ms`)
+    return { text }
+  } catch (err) {
+    if (control.signal.aborted) return null
+    const code = err instanceof CloudAnswerError ? err.code : 'failed'
+    logger.warn('Summary failed')
+    recordEvent('assistant-summary-failed', code, 'error')
+    return { error: code }
   } finally {
     if (current === control) { current = null; asking = false }
   }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { asksForPromises, isEnglish, ownLines, parseAnswer, recentTranscript, saysYes } from '../assistant-text'
+import { asksForPromises, cleanSummary, isEnglish, ownLines, parseAnswer, recentTranscript, saysYes, summaryPrompt } from '../assistant-text'
 
 const transcript = 'Pessoa 1: A reunião fica para quinta às dez.\nVocê: Eu aviso o suporte hoje.'
 
@@ -23,9 +23,9 @@ describe('promises', () => {
 
   it('needs a clear yes', () => {
     const chances = (yes: number, no: number) => [{ token: 'Sim', logprob: Math.log(yes) }, { token: 'Não', logprob: Math.log(no) }]
-    expect(saysYes(chances(0.8, 0.2))).toBe(true)
-    expect(saysYes(chances(0.5, 0.5))).toBe(false)
-    for (const bad of [undefined, 'x', [], [null, { token: 3 }]]) expect(saysYes(bad)).toBe(false)
+    expect(saysYes(chances(0.8, 0.2), 0.6)).toBe(true)
+    expect(saysYes(chances(0.5, 0.5), 0.6)).toBe(false)
+    for (const bad of [undefined, 'x', [], [null, { token: 3 }]]) expect(saysYes(bad, 0.6)).toBe(false)
   })
 
   it('recognises the question', () => {
@@ -50,5 +50,16 @@ describe('recentTranscript', () => {
     expect(kept.startsWith('Pessoa 1:')).toBe(true)
     expect(recentTranscript(long + line).startsWith(kept)).toBe(true)
     expect(recentTranscript(transcript)).toBe(transcript)
+  })
+})
+
+describe('summaries', () => {
+  it('follow the language of the conversation', () => {
+    expect(summaryPrompt(transcript)).toContain('## Decisões')
+    expect(summaryPrompt('Person 1: When is the meeting?\nYou: It is on Friday.')).toContain('## Decisions')
+  })
+
+  it('lose thinking, fences and rulers', () => {
+    expect(cleanSummary('<think>x</think>\n```markdown\n## Resumo\nOi.\n\n---\n\n## Tarefas\n- a\n```')).toBe('## Resumo\nOi.\n\n## Tarefas\n- a')
   })
 })

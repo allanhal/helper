@@ -21,7 +21,7 @@ export function TranscriptColumns({ transcripts, drafts, draftLabel, selectedMod
     { name: 'llama3.2',       label: 'Llama 3.2',      sizeMb: 2000, desc: s.popular_model_desc_llama32 },
     { name: 'llama3.2:1b',    label: 'Llama 3.2 1B',   sizeMb: 1300, desc: s.popular_model_desc_llama32_1b },
     { name: 'gemma3:4b',      label: 'Gemma 3 4B',     sizeMb: 2500, desc: s.popular_model_desc_gemma34b },
-    { name: 'qwen3:4b',       label: 'Qwen 3 4B',      sizeMb: 2500, desc: s.popular_model_desc_qwen34b },
+    { name: 'qwen3.5:4b',     label: 'Qwen 3.5 4B',    sizeMb: 3300, desc: s.popular_model_desc_qwen354b },
   ]
   // merged key exists but is empty string = streaming in progress
   const isMerging = 'merged' in transcripts && transcripts.merged === ''

@@ -243,7 +243,7 @@ export function HistoryPanel({ onClose }: Props) {
                         </div>
                         {sess.summary ? (
                           <p className="mt-0.5 line-clamp-2" style={{ color: 'var(--text-primary)', fontSize: 'calc(var(--fs) - 1px)', lineHeight: 1.45 }}>
-                            {sess.summary}
+                            {sess.summary.replace(/^#+ .*\n|\*\*/gm, '')}
                           </p>
                         ) : (
                           <p className="mt-0.5" style={{ color: 'var(--text-tertiary)', fontSize: 'calc(var(--fs) - 1px)' }}>{i18n.msg_no_summary}</p>
@@ -307,7 +307,7 @@ export function HistoryPanel({ onClose }: Props) {
 
               {selected.summary && (
                 <DetailSection title={i18n.section_summary}>
-                  <p style={{ color: 'var(--text-primary)', lineHeight: 1.65, fontSize: 'var(--fs)' }}>{selected.summary}</p>
+                  <p className="whitespace-pre-wrap select-text" style={{ color: 'var(--text-primary)', lineHeight: 1.65, fontSize: 'var(--fs)' }}>{selected.summary.replace(/^#+ |\*\*/gm, '')}</p>
                 </DetailSection>
               )}
 
