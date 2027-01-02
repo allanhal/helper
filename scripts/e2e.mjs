@@ -116,6 +116,8 @@ const stop = () => until('the Stop button', () => click('Stop|Parar'))
 
 await check('the app opens and shows its window', async () => {
   page = await connect()
+  // The window can be there before its page is
+  await until('the page', () => page.run("location.protocol === 'file:' && document.readyState === 'complete'").catch(() => false), 60_000)
   // English, and no report about this test
   await page.run("localStorage.setItem('helper-lang', 'en'); localStorage.setItem('helper-auto-report', 'false'); setTimeout(() => location.reload(), 50)")
   await sleep(1000)
