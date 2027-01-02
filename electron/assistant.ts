@@ -41,7 +41,8 @@ type Model = typeof LARGE
 const BEST = os.totalmem() > 15 * 1024 ** 3 ? LARGE : SMALL
 const CONTEXT_TOKENS = 32_768
 const START_TIMEOUT_MS = 90_000
-const ANSWER_TIMEOUT_MS = 90_000
+// 80,000 characters read from scratch take 39 s on an M3 Max, and longer on other Macs
+const ANSWER_TIMEOUT_MS = 180_000
 const SUMMARY_TIMEOUT_MS = 240_000
 // Reading new lines now and then keeps answers quick in long conversations
 const CATCH_UP_CHARS = 4000
