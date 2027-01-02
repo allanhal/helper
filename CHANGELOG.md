@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [1.7.1] - 2027-01-02
+
 ### Fixed
 
 - Questions that ask for an explanation, advice or what to reply now get a real answer, instead of a repeat of the conversation or "it was not mentioned"
