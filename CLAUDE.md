@@ -206,8 +206,6 @@ All installers live on [GitHub Releases](https://github.com/allanhal/helper/rele
 - Repo is public (Apache 2.0). GitHub links are allowed.
 - Downloads link straight to the files of one GitHub release (updated by the release script). Check that they exist before deploying.
 
-<!-- TODO: When the repo goes public, revisit these rules — the landing page should then link to the GitHub repo and may reference open source status. Until then, keep the rules above strictly enforced. -->
-
 ---
 
 ## Bug Fix Rules

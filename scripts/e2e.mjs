@@ -29,7 +29,7 @@ async function fixture(name, url) {
 }
 const model = await fixture('ggml-tiny.bin', 'https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-tiny.bin')
 const speech = await fixture('jfk.wav', 'https://github.com/ggerganov/whisper.cpp/raw/master/samples/jfk.wav')
-const SPOKEN = /what your country can do/i
+const SPOKEN = /your country,? can do for you/i // the tiny model can mishear the word before it
 
 const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'helper-e2e-'))
 fs.mkdirSync(path.join(profile, 'whisper-models'))
@@ -129,17 +129,22 @@ if (page) {
     for (const [heard, muted] of [['what the computer plays', 'mic'], ['the microphone', 'speaker']]) {
       await check(`hears and transcribes ${heard}`, async () => {
         must(await clickTip(`^mute.*${muted}`), `no button to mute the ${muted}`)
-        await record()
-        await until('recording', async () => /Stop|Parar/.test(await text()))
-        await sleep(1500)
-        play(speech)
-        await sleep(2500)
-        await page.shot(`2-${muted}-muted`)
-        await stop()
-        await until('the spoken words', async () => SPOKEN.test(await text()), 120_000)
-        await click('Clear|Limpar')
-        await until('a clear screen', async () => !SPOKEN.test(await text()))
-        must(await clickTip(`unmute.*${muted}`), `no button to unmute the ${muted}`)
+        try {
+          await record()
+          await until('recording', async () => /Stop|Parar/.test(await text()))
+          await sleep(1500)
+          play(speech)
+          await sleep(2500)
+          await page.shot(`2-${muted}-muted`)
+          await stop()
+          await until('the spoken words', async () => SPOKEN.test(await text()), 120_000)
+          await click('Clear|Limpar')
+          await until('a clear screen', async () => !SPOKEN.test(await text()))
+        } finally {
+          // Otherwise a failure here would silence the next check too
+          await click('Clear|Limpar')
+          must(await clickTip(`unmute.*${muted}`), `no button to unmute the ${muted}`)
+        }
       })
     }
   } else {
@@ -153,7 +158,7 @@ if (page) {
       await sleep(2500)
       await page.shot('2-recording')
       await stop()
-      await until('the spoken words', async () => /^(Others|Outros): .*what your country can do/im.test(await text()), 120_000)
+      await until('the spoken words', async () => /^(Others|Outros): .*your country,? can do for you/im.test(await text()), 120_000)
       await until('the words from the mic', async () => /^(You|Você): .*meeting/im.test(await text()), 60_000)
     })
   }
